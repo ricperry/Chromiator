@@ -232,7 +232,13 @@ pub fn reattach_site(
     state.set_source(site_id, color, Some(position))
 }
 
+/// Compatibility entry point; automatic sites are derived from the full source.
 pub fn auto_initialize(_proxy: &PixelImage, source: &PixelImage) -> VoronoiState {
+    auto_initialize_from_source(source)
+}
+
+/// Initializes automatic sites without constructing an unused preview proxy.
+pub fn auto_initialize_from_source(source: &PixelImage) -> VoronoiState {
     // Accumulate the full-resolution image directly into fixed-volume OKLab voxels. The
     // 40³ grid uses 0.025 units per axis over canonical sRGB OKLab bounds; unlike coarse
     // linear-RGB bins, every cell represents the same perceptual volume.

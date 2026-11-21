@@ -120,24 +120,12 @@ impl DraftColor {
 }
 
 pub fn encoded_to_linear(rgb: [f64; 3]) -> [f64; 3] {
-    rgb.map(|value| {
-        if value <= 0.040_45 {
-            value / 12.92
-        } else {
-            ((value + 0.055) / 1.055).powf(2.4)
-        }
-    })
+    rgb.map(creatiator::color::srgb_to_linear)
 }
 
 /// Convert canonical linear sRGB to canonical encoded sRGB without narrowing through `f32`.
 pub fn linear_to_encoded(rgb: [f64; 3]) -> [f64; 3] {
-    rgb.map(|value| {
-        if value <= 0.003_130_8 {
-            12.92 * value
-        } else {
-            1.055 * value.powf(1.0 / 2.4) - 0.055
-        }
-    })
+    rgb.map(creatiator::color::linear_to_srgb)
 }
 
 pub fn encoded_to_hsv(rgb: [f64; 3]) -> [f64; 3] {

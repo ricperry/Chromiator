@@ -1,0 +1,21 @@
+Ctrl+O    Open artwork or a project
+Ctrl+S    Save project
+Ctrl+Shift+S    Save project as
+Ctrl+E    Export image (Ctrl+Shift+E also works)
+Ctrl+Z    Undo; focused text fields keep native text undo
+Ctrl+Shift+Z / Ctrl+Y    Redo
+Ctrl+Q    Quit, with an unsaved-changes confirmation
+Ctrl+,    Show or hide Settings
+F10    Main Menu
+F1    Help
+Ctrl+?    Keyboard Shortcuts
+Tab / Shift+Tab    Next / previous control
+F6 / Shift+F6    Cycle canvas, mapping controls, and color sites
+Escape    Cancel or close the active dialog
+
+Canvas: arrow keys move the selected attached Source marker. In Split view Left/Right moves the divider; site creation uses spatial pointer input.
+Alt+M / S / T / B    Matching / Smoothing / Transition width / Blend space
+Alt+I / P / F    Influence / Source position / Footprint in an expanded site
+Alt+C / H    Color model / Hex in a color picker
+
+The canvas automatically fits the image. Zoom controls are not currently supported.

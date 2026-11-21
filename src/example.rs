@@ -1,7 +1,6 @@
 use anyhow::Result;
 
 use crate::document::{Document, ExportDefaults, Recipe};
-use crate::processing::bounded_preview;
 use crate::{raster, voronoi};
 
 pub const SPECTRUM_BYTES: &[u8] = include_bytes!("../assets/examples/SpectrumBreakpoint.png");
@@ -9,9 +8,8 @@ pub const SPECTRUM_BYTES: &[u8] = include_bytes!("../assets/examples/SpectrumBre
 pub fn spectrum_document() -> Result<Document> {
     let decoded = raster::decode(SPECTRUM_BYTES, None)?;
     let source = decoded.pixels;
-    let proxy = bounded_preview(&source);
     let recipe = Recipe {
-        voronoi: voronoi::auto_initialize(&proxy, &source),
+        voronoi: voronoi::auto_initialize_from_source(&source),
         ..Recipe::default()
     };
     Ok(Document {

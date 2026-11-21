@@ -1,0 +1,11 @@
+Open an image, browse a project, or try the Spectrum Example. Each color site maps an independent Source color to a Target replacement.
+
+Click artwork to add a site. Expand a site to edit its Source, Target, Influence, sample position, footprint, or lock. Source edits leave Target unchanged. The arrow between swatches explicitly copies Source to Target.
+
+Settings contains Color mapping and Color sites. Matching chooses color distance; Smoothing softens input structure; Transition width blends competitive regions. Use the tooltips for details.
+
+Result shows processed artwork, Source shows the original, and Split compares them. Use F6 to move between editing regions, and Tab to reach controls within a region.
+
+Main Menu → File contains project, preset, and export commands. Presets change the processing settings while retaining your artwork. Save keeps an editable project; Export writes a full-resolution image without editor overlays.
+
+Cancel and Escape leave dialogs without accepting edits. Keyboard Shortcuts in Help lists the shared application shortcuts. Full workflow and accessibility details are bundled in README.md and docs/.

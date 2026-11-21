@@ -79,19 +79,16 @@ fn start_preset_load(ui: &Rc<Ui>, state: &Rc<RefCell<State>>, path: PathBuf) {
     };
     thread::spawn(move || {
         let generation = token.generation();
-        let _ = sender.send(Work::Progress(
-            generation,
-            0.1,
-            "Validating preset file…",
-        ));
-        let result = Preset::load_from_file(&path).and_then(|preset| {
-            if token.is_current() {
-                Ok(preset)
-            } else {
-                anyhow::bail!("preset load cancelled")
-            }
-        })
-        .map_err(|error| format!("{error:#}"));
+        let _ = sender.send(Work::Progress(generation, 0.1, "Validating preset file…"));
+        let result = Preset::load_from_file(&path)
+            .and_then(|preset| {
+                if token.is_current() {
+                    Ok(preset)
+                } else {
+                    anyhow::bail!("preset load cancelled")
+                }
+            })
+            .map_err(|error| format!("{error:#}"));
         let _ = sender.send(Work::PresetLoaded(generation, Box::new(result)));
     });
 }
@@ -306,8 +303,7 @@ fn finish_job_controls(ui: &Ui, state: &Rc<RefCell<State>>) {
     );
     ui.save_as.set_sensitive(state.session.document().is_some());
     ui.export.set_sensitive(state.session.document().is_some());
-    ui.document_menu
-        .set_sensitive(state.session.document().is_some());
+    ui.document_menu.set_sensitive(true);
 }
 
 pub(super) fn save_handler(

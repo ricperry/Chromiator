@@ -3,11 +3,6 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::thread;
 
-use crossbeam_channel::{Receiver, Sender, unbounded};
-use gdk_pixbuf::Pixbuf;
-use gtk::gdk::prelude::GdkCairoContextExt;
-use gtk::gdk::prelude::PaintableExt;
-use gtk::prelude::*;
 use chromiator::app_job::{DocumentKind, PreparedDocument, Work};
 use chromiator::canvas::{
     CanvasSiteAction, accessible_site_label, canvas_site_action, divider_from_canvas_x,
@@ -41,12 +36,18 @@ use chromiator::workflow::{
 };
 use chromiator::{example, project, raster};
 use chromiator::{native_dialog, theme};
+use crossbeam_channel::{Receiver, Sender, unbounded};
+use gdk_pixbuf::Pixbuf;
+use gtk::gdk::prelude::GdkCairoContextExt;
+use gtk::gdk::prelude::PaintableExt;
+use gtk::prelude::*;
 
 mod presentation;
 mod shell_actions;
 mod site_editor;
-mod ui_audit;
+mod suite_interface;
 mod transition_controls;
+mod ui_audit;
 mod welcome;
 
 use presentation::{
@@ -72,8 +73,8 @@ const WORKSPACE_WINDOW_MIN_COMPACT_WIDTH: i32 = 600;
 
 fn workspace_split_bounds(width: i32, handle_width: i32) -> (i32, i32) {
     let minimum_position = WORKSPACE_VIEWER_MIN_WIDTH;
-    let maximum_position = (width - WORKSPACE_INSPECTOR_MIN_WIDTH - handle_width.max(1))
-    .max(minimum_position);
+    let maximum_position =
+        (width - WORKSPACE_INSPECTOR_MIN_WIDTH - handle_width.max(1)).max(minimum_position);
     (minimum_position, maximum_position)
 }
 
@@ -164,9 +165,13 @@ fn connect_workspace_sizing(
             };
             let document_page = stack.visible_child_name().as_deref() == Some("document");
             let inspector_visible = document_page && inspector.is_visible();
+            let narrow_settings = inspector_visible && window.width() > 0 && window.width() < 760;
+            if let Some(viewer) = paned.start_child() {
+                viewer.set_visible(!narrow_settings);
+            }
             let minimum_width = if !document_page {
                 -1
-            } else if inspector_visible {
+            } else if inspector_visible && !narrow_settings {
                 WORKSPACE_VIEWER_MIN_WIDTH
                     + WORKSPACE_INSPECTOR_MIN_WIDTH
                     + WORKSPACE_HANDLE_MIN_WIDTH
@@ -178,11 +183,11 @@ fn connect_workspace_sizing(
             }
             for control in &compact_header_controls {
                 if let Some(control) = control.upgrade() {
-                    control.set_visible(document_page && inspector_visible);
+                    control.set_visible(document_page && inspector_visible && !narrow_settings);
                 }
             }
             let mut memory = split_memory.get();
-            if !inspector_visible {
+            if !inspector_visible || narrow_settings {
                 memory.visible = false;
                 split_memory.set(memory);
                 return;
@@ -457,6 +462,7 @@ struct Ui {
     presets_menu: gtk::MenuButton,
     hue: gtk::Adjustment,
     picker_dialog: RefCell<Option<gtk::Window>>,
+    about_dialog: RefCell<Option<gtk::AboutDialog>>,
     voronoi_matching: gtk::DropDown,
     smoothing: gtk::SpinButton,
     voronoi_panel: gtk::Expander,
@@ -537,7 +543,7 @@ fn main() -> glib::ExitCode {
         .application_id("io.github.chromiator.Chromiator")
         .flags(application_flags(&cli))
         .build();
-    let theme_bridge = Rc::new(RefCell::new(None));
+    let theme_bridge = Rc::new(RefCell::new(None::<theme::SystemThemeBridge>));
     app.connect_startup({
         let theme_bridge = theme_bridge.clone();
         move |_| *theme_bridge.borrow_mut() = Some(theme::inherit_system_color_scheme())
@@ -566,6 +572,7 @@ fn build(app: &gtk::Application, cli: Cli) {
         .default_height(760)
         .build();
     install_creative_focus_style();
+    window.add_css_class("creative-suite");
     let shell = ChromiatorMainShell::new();
     let header = shell.header();
     shell.remove(&header);
@@ -600,23 +607,12 @@ fn build(app: &gtk::Application, cli: Cli) {
         ),
     ]);
     let export = shell.export_button();
-    let document_menu_model = gio::Menu::new();
-    document_menu_model.append(Some("Open Project…"), Some("app.open-project"));
-    document_menu_model.append(Some("Save Project"), Some("app.save"));
-    document_menu_model.append(Some("Save Project As…"), Some("app.save-as"));
-    document_menu_model.append(Some("Undo"), Some("app.creative-undo"));
-    document_menu_model.append(Some("Redo"), Some("app.creative-redo"));
-    document_menu_model.append(Some("Export Image…"), Some("app.export"));
     let document_menu = shell.document_menu();
-    document_menu.set_menu_model(Some(&document_menu_model));
-    document_menu.update_property(&[gtk::accessible::Property::Label("Document Menu")]);
-    let presets_menu_model = gio::Menu::new();
-    presets_menu_model.append(Some("Select Preset…"), Some("app.select-preset"));
-    presets_menu_model.append(Some("Load Preset…"), Some("app.load-preset"));
-    presets_menu_model.append(Some("Save Preset…"), Some("app.save-preset"));
+    document_menu.set_menu_model(Some(&suite_interface::main_menu()));
+    document_menu.update_property(&[gtk::accessible::Property::Label("Main Menu")]);
     let presets_menu = shell.presets_menu();
-    presets_menu.set_menu_model(Some(&presets_menu_model));
-    presets_menu.update_property(&[gtk::accessible::Property::Label("Presets")]);
+    // Retain the existing action owner; File contains the processing preset entries.
+    presets_menu.set_visible(false);
     let sidebar_button = shell.sidebar_button();
     let file_spacer = shell.file_spacer();
     let history_spacer = shell.history_spacer();
@@ -624,6 +620,7 @@ fn build(app: &gtk::Application, cli: Cli) {
     canvas.set_content_width(CANVAS_NATURAL_WIDTH);
     canvas.set_content_height(CANVAS_NATURAL_HEIGHT);
     canvas.add_css_class(CREATIVE_FOCUS_CLASS);
+    canvas.add_css_class("suite-canvas");
     canvas.update_property(&[gtk::accessible::Property::Label("Image comparison")]);
     canvas.set_accessible_role(gtk::AccessibleRole::Img);
     canvas.set_tooltip_text(Some("Processed image comparison surface"));
@@ -706,12 +703,17 @@ fn build(app: &gtk::Application, cli: Cli) {
     window_controls.set_margin_top(8);
     window_controls.set_margin_end(8);
     window_controls.add_css_class("chromiator-splash-window-controls");
+    // The shared header owns the window controls on every page.
+    window_controls.set_visible(false);
     banner_overlay.add_overlay(&window_controls);
     let banner_handle = gtk::WindowHandle::new();
     banner_handle.set_child(Some(&banner_overlay));
     shell.welcome_media().append(&banner_handle);
     let recent_projects = shell.welcome_recent();
-    empty_project.bind_property("sensitive", &recent_projects, "sensitive").sync_create().build();
+    empty_project
+        .bind_property("sensitive", &recent_projects, "sensitive")
+        .sync_create()
+        .build();
     let stack = shell.page_stack();
     stack.set_visible_child_name("empty");
     let workspace_split = shell.split();
@@ -778,6 +780,7 @@ fn build(app: &gtk::Application, cli: Cli) {
         presets_menu: presets_menu.clone(),
         hue,
         picker_dialog: RefCell::new(None),
+        about_dialog: RefCell::new(None),
         voronoi_matching,
         smoothing,
         voronoi_panel,
@@ -867,10 +870,19 @@ fn build(app: &gtk::Application, cli: Cli) {
         inspector_scroll.set_visible(false);
         sidebar_button.set_active(false);
     }
-    actions(app, &open, &empty_project, &save, &save_as, &export);
+    actions(
+        app,
+        &window,
+        &open,
+        &empty_project,
+        &save,
+        &save_as,
+        &export,
+    );
     preset_actions(app, &ui, &state);
     creative_history_actions(app, &ui, &state);
     close_guard(&window, state.clone());
+    suite_interface::install(app, &ui);
     poll(&ui, state.clone());
     let cli_has_input = cli.example
         || cli.open.is_some()
@@ -1024,8 +1036,7 @@ fn open_raster_job(
 }
 
 fn initialize_voronoi(document: &mut Document) {
-    let proxy = bounded_preview(&document.source);
-    document.recipe.voronoi = chromiator::voronoi::auto_initialize(&proxy, &document.source);
+    document.recipe.voronoi = chromiator::voronoi::auto_initialize_from_source(&document.source);
 }
 
 fn embedded_example_pixbuf(bytes: &[u8]) -> Option<Pixbuf> {
@@ -1079,7 +1090,7 @@ fn begin_job(
     ui.progress.set_visible(true);
     ui.cancel.set_visible(true);
     ui.cancel.set_sensitive(true);
-    ui.document_menu.set_sensitive(false);
+    ui.document_menu.set_sensitive(true);
     ui.status.set_label(label);
     sync_document_history_ui(ui, state);
     sync_contextual_chrome(ui, state);
@@ -1103,7 +1114,7 @@ fn finish_job(ui: &Ui, state: &Rc<RefCell<State>>) {
     ui.save.set_sensitive(dirty);
     ui.save_as.set_sensitive(has_document);
     ui.export.set_sensitive(has_document);
-    ui.document_menu.set_sensitive(has_document);
+    ui.document_menu.set_sensitive(true);
     drop(current);
     sync_document_history_ui(ui, state);
     sync_contextual_chrome(ui, state);
@@ -1126,51 +1137,89 @@ fn icon_button(icon: &str, tip: &str) -> gtk::Button {
         .icon_name(icon)
         .tooltip_text(tip)
         .build();
+    button.add_css_class("suite-icon-button");
     button.update_property(&[gtk::accessible::Property::Label(tip)]);
     button
 }
 
 /// Region navigation supplements native Tab traversal without consuming editing keys.
 fn install_workspace_accessibility(ui: &Rc<Ui>) {
-    ui.open.update_property(&[gtk::accessible::Property::Label("Open image or project")]);
-    ui.save.update_property(&[gtk::accessible::Property::Label("Save project")]);
-    ui.export.update_property(&[gtk::accessible::Property::Label("Export image")]);
-    ui.sidebar_button.update_property(&[gtk::accessible::Property::Label("Show adjustments")]);
-    ui.progress.update_property(&[gtk::accessible::Property::Label("Image processing progress")]);
-    ui.cancel.update_property(&[gtk::accessible::Property::Label("Cancel file operation")]);
+    ui.open
+        .update_property(&[gtk::accessible::Property::Label("Open image or project")]);
+    ui.save
+        .update_property(&[gtk::accessible::Property::Label("Save project")]);
+    ui.export
+        .update_property(&[gtk::accessible::Property::Label("Export image")]);
+    ui.sidebar_button
+        .update_property(&[gtk::accessible::Property::Label("Settings")]);
+    ui.progress
+        .update_property(&[gtk::accessible::Property::Label(
+            "Image processing progress",
+        )]);
+    ui.cancel
+        .update_property(&[gtk::accessible::Property::Label("Cancel file operation")]);
     ui.groups.update_property(&[
         gtk::accessible::Property::Label("Color site list"),
         gtk::accessible::Property::Description("Use arrow keys to select a site and Tab to reach its controls. F6 moves between editing regions."),
     ]);
-    ui.canvas.set_tooltip_text(Some("Artwork canvas. F6 switches editing regions; arrow keys move the selected Source marker."));
+    ui.canvas.set_tooltip_text(Some(
+        "Artwork canvas. F6 switches editing regions; arrow keys move the selected Source marker.",
+    ));
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     let weak = Rc::downgrade(ui);
     keys.connect_key_pressed(move |_, key, _, modifiers| {
         if key != gtk::gdk::Key::F6
-            || modifiers.intersects(gtk::gdk::ModifierType::CONTROL_MASK | gtk::gdk::ModifierType::ALT_MASK)
+            || modifiers
+                .intersects(gtk::gdk::ModifierType::CONTROL_MASK | gtk::gdk::ModifierType::ALT_MASK)
         {
             return glib::Propagation::Proceed;
         }
-        let Some(ui) = weak.upgrade() else { return glib::Propagation::Proceed; };
-        if !ui.canvas.is_mapped() { return glib::Propagation::Proceed; }
+        let Some(ui) = weak.upgrade() else {
+            return glib::Propagation::Proceed;
+        };
+        if !ui.canvas.is_mapped() {
+            return glib::Propagation::Proceed;
+        }
         let focus = gtk::prelude::GtkWindowExt::focus(&ui.window);
         let current = focus.as_ref().map_or(0, |widget| {
-            if widget == ui.groups.upcast_ref::<gtk::Widget>() || widget.is_ancestor(&ui.groups) { 2 }
-            else if widget.is_ancestor(&ui.inspector_scroll) { 1 }
-            else { 0 }
+            if widget == ui.groups.upcast_ref::<gtk::Widget>() || widget.is_ancestor(&ui.groups) {
+                2
+            } else if widget.is_ancestor(&ui.inspector_scroll) {
+                1
+            } else {
+                0
+            }
         });
-        let next = if !ui.inspector_scroll.is_visible() { 0 }
-            else if modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK) { (current + 2) % 3 }
-            else { (current + 1) % 3 };
+        let next = if !ui.inspector_scroll.is_visible() {
+            0
+        } else if modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK) {
+            (current + 2) % 3
+        } else {
+            (current + 1) % 3
+        };
         match next {
-            1 => { ui.voronoi_matching.grab_focus(); }
+            1 => {
+                let mut parent = ui.voronoi_matching.parent();
+                while let Some(widget) = parent {
+                    if let Some(expander) = widget.downcast_ref::<gtk::Expander>() {
+                        expander.set_expanded(true);
+                    }
+                    parent = widget.parent();
+                }
+                ui.voronoi_matching.grab_focus();
+            }
             2 => {
                 ui.voronoi_panel.set_expanded(true);
-                if let Some(row) = ui.groups.selected_row() { row.grab_focus(); }
-                else { ui.groups.child_focus(gtk::DirectionType::TabForward); }
+                if let Some(row) = ui.groups.selected_row() {
+                    row.grab_focus();
+                } else {
+                    ui.groups.child_focus(gtk::DirectionType::TabForward);
+                }
             }
-            _ => { ui.canvas.grab_focus(); }
+            _ => {
+                ui.canvas.grab_focus();
+            }
         }
         glib::Propagation::Stop
     });
@@ -1178,20 +1227,21 @@ fn install_workspace_accessibility(ui: &Rc<Ui>) {
 }
 
 fn install_creative_focus_style() {
-    let provider = gtk::CssProvider::new();
-    provider.load_from_resource("/io/github/chromiator/Chromiator/chromiator.css");
-    gtk::style_context_add_provider_for_display(
-        &gtk::gdk::Display::default().expect("GTK display is available"),
-        &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    let display = gtk::gdk::Display::default().expect("GTK display is available");
+    creatiator::install_styles(
+        &display,
+        Some("/io/github/chromiator/Chromiator/chromiator.css"),
     );
+    gtk::IconTheme::for_display(&display)
+        .add_resource_path("/io/github/chromiator/Chromiator/icons");
+    gtk::Window::set_default_icon_name("io.github.chromiator.Chromiator");
 }
 
 fn sync_contextual_chrome(ui: &Ui, state: &Rc<RefCell<State>>) {
     let state = state.borrow();
     let chrome = contextual_chrome(state.session.document().is_some(), state.jobs.is_busy());
     if let Some(titlebar) = ui.window.titlebar() {
-        titlebar.set_visible(state.session.document().is_some());
+        titlebar.set_visible(true);
     }
     let compact_header = chrome.document_actions && !ui.inspector_scroll.is_visible();
     for (widget, compact_only) in [
@@ -1199,15 +1249,15 @@ fn sync_contextual_chrome(ui: &Ui, state: &Rc<RefCell<State>>) {
         (ui.save.clone().upcast(), true),
         (ui.undo.clone().upcast(), true),
         (ui.redo.clone().upcast(), true),
-        (ui.export.clone().upcast(), false),
         (ui.sidebar_button.clone().upcast(), false),
-        (ui.document_menu.clone().upcast(), false),
-        (ui.presets_menu.clone().upcast(), false),
         (ui.file_spacer.clone().upcast(), true),
         (ui.history_spacer.clone().upcast(), true),
     ] {
         widget.set_visible(chrome.document_actions && !(compact_header && compact_only));
     }
+    ui.export.set_visible(false);
+    ui.presets_menu.set_visible(false);
+    ui.document_menu.set_visible(true);
     let presets_enabled = state.session.document().is_some()
         && !state.jobs.is_busy()
         && !state.picker_visible
@@ -1222,6 +1272,13 @@ fn sync_contextual_chrome(ui: &Ui, state: &Rc<RefCell<State>>) {
                 action.set_enabled(presets_enabled);
             }
         }
+    }
+    if let Some(app) = ui.window.application()
+        && let Some(action) = app
+            .lookup_action("settings")
+            .and_then(|a| a.downcast::<gio::SimpleAction>().ok())
+    {
+        action.set_enabled(chrome.document_actions);
     }
     ui.status_bar.set_visible(chrome.feedback_bar);
     ui.pipeline_status.set_visible(chrome.pipeline_metadata);
@@ -1247,7 +1304,7 @@ fn preset_actions(app: &gtk::Application, ui: &Rc<Ui>, state: &Rc<RefCell<State>
         let ui = ui.clone();
         let state = state.clone();
         action.connect_activate(move |_, _| {
-            if !preset_actions_allowed(&ui, &state) {
+            if native_dialog::modal_child_open(&ui.window) || !preset_actions_allowed(&ui, &state) {
                 return;
             }
             match name {
@@ -1277,11 +1334,19 @@ fn compact_section(title: &str, child: &impl IsA<gtk::Widget>, expanded: bool) -
 fn inspector_control_row(title: &str, subtitle: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {
     let labels = gtk::Box::new(gtk::Orientation::Vertical, 2);
     labels.set_hexpand(true);
-    let label = gtk::Label::builder().label(title).use_underline(true).xalign(0.0).build();
+    let label = gtk::Label::builder()
+        .label(title)
+        .use_underline(true)
+        .xalign(0.0)
+        .build();
     label.set_mnemonic_widget(Some(control));
-    control.as_ref().update_relation(&[gtk::accessible::Relation::LabelledBy(&[label.upcast_ref()])]);
+    control
+        .as_ref()
+        .update_relation(&[gtk::accessible::Relation::LabelledBy(&[label.upcast_ref()])]);
     control.as_ref().set_tooltip_text(Some(subtitle));
-    control.as_ref().update_property(&[gtk::accessible::Property::Description(subtitle)]);
+    control
+        .as_ref()
+        .update_property(&[gtk::accessible::Property::Description(subtitle)]);
     labels.append(&label);
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     row.add_css_class("chromiator-control-row");
@@ -1366,15 +1431,16 @@ fn preset_selector(parent: &gtk::ApplicationWindow) -> PresetSelector {
     convenience.append(&refresh);
     convenience.append(&folder);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    content.set_margin_top(18);
-    content.set_margin_bottom(18);
-    content.set_margin_start(18);
-    content.set_margin_end(18);
-    content.append(&gtk::Label::builder()
-        .label("Choose a built-in or personal preset to replace the current processing settings.")
-        .wrap(true)
-        .xalign(0.0)
-        .build());
+    content.add_css_class("suite-dialog-content");
+    content.append(
+        &gtk::Label::builder()
+            .label(
+                "Choose a built-in or personal preset to replace the current processing settings.",
+            )
+            .wrap(true)
+            .xalign(0.0)
+            .build(),
+    );
     content.append(&dropdown);
     content.append(&info);
     content.append(&convenience);
@@ -1398,6 +1464,8 @@ fn preset_selector(parent: &gtk::ApplicationWindow) -> PresetSelector {
         .child(&content)
         .build();
     window.set_titlebar(Some(&header));
+    native_dialog::prepare_modal(&window, parent);
+    window.set_default_widget(Some(&cancel));
     cancel.connect_clicked({
         let window = window.clone();
         move |_| window.close()
@@ -1670,13 +1738,7 @@ fn apply_preset_recipe(
         set_preset_selection(ui, state, selected.unwrap_or(0));
         return true;
     }
-    if !submit_session_edit(
-        ui,
-        state,
-        EditCommand::ReplaceRecipe(recipe),
-        None,
-        message,
-    ) {
+    if !submit_session_edit(ui, state, EditCommand::ReplaceRecipe(recipe), None, message) {
         return false;
     }
     {
@@ -1760,17 +1822,16 @@ fn apply_preset_selection(ui: &Rc<Ui>, state: &Rc<RefCell<State>>, selected: usi
     true
 }
 
-fn apply_loaded_preset(
-    ui: &Rc<Ui>,
-    state: &Rc<RefCell<State>>,
-    preset: Preset,
-) {
+fn apply_loaded_preset(ui: &Rc<Ui>, state: &Rc<RefCell<State>>, preset: Preset) {
     let message = format!("Loaded {} — updating preview…", preset.name);
     apply_preset_recipe(ui, state, preset.recipe(), None, &message);
 }
 
 fn creative_history_step(ui: &Rc<Ui>, state: &Rc<RefCell<State>>, redo: bool) {
-    if state.borrow().picker_visible {
+    if state.borrow().picker_visible
+        || suite_interface::editable_focus(&ui.window)
+        || native_dialog::modal_child_open(&ui.window)
+    {
         return;
     }
     if state.borrow().jobs.is_busy() {
@@ -1826,7 +1887,11 @@ fn creative_history_actions(app: &gtk::Application, ui: &Rc<Ui>, state: &Rc<RefC
     install_workspace_accessibility(ui);
     for (name, keys, redo) in [
         ("creative-undo", &["<primary>z"][..], false),
-        ("creative-redo", &["<primary><shift>z"][..], true),
+        (
+            "creative-redo",
+            &["<primary><shift>z", "<primary>y"][..],
+            true,
+        ),
     ] {
         let action = gio::SimpleAction::new(name, None);
         action.set_enabled(false);
@@ -1874,10 +1939,7 @@ fn present_save_preset(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
         .build();
     description.update_property(&[gtk::accessible::Property::Label("Preset description")]);
     let form = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    form.set_margin_top(18);
-    form.set_margin_bottom(18);
-    form.set_margin_start(18);
-    form.set_margin_end(18);
+    form.add_css_class("suite-dialog-content");
     form.append(&gtk::Label::builder().label("Name").xalign(0.0).build());
     form.append(&name);
     form.append(
@@ -1911,6 +1973,8 @@ fn present_save_preset(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
         .child(&form)
         .build();
     dialog.set_titlebar(Some(&header));
+    native_dialog::prepare_modal(&dialog, &ui.window);
+    dialog.set_default_widget(Some(&cancel));
     *ui.audit_preset_name.borrow_mut() = Some(name.clone());
     *ui.audit_preset_cancel.borrow_mut() = Some(cancel.clone());
     *ui.audit_preset_save.borrow_mut() = Some(save.clone());
@@ -2022,10 +2086,9 @@ fn open_preset_folder(ui: &Ui) {
     match PresetStore::system().prepare_directory() {
         Ok(path) => {
             let file = gio::File::for_path(path);
-            if let Err(error) = gio::AppInfo::launch_default_for_uri(
-                &file.uri(),
-                None::<&gio::AppLaunchContext>,
-            ) {
+            if let Err(error) =
+                gio::AppInfo::launch_default_for_uri(&file.uri(), None::<&gio::AppLaunchContext>)
+            {
                 ui.status
                     .set_label(&format!("Could not open preset folder: {error}"));
             }
@@ -2200,6 +2263,7 @@ fn error(ui: &Ui, heading: &str, body: &str) {
 
 fn actions(
     app: &gtk::Application,
+    window: &gtk::ApplicationWindow,
     open: &gtk::Button,
     open_project: &gtk::Button,
     save: &gtk::Button,
@@ -2211,11 +2275,22 @@ fn actions(
         ("open-project", &[][..], open_project),
         ("save", &["<primary>s"][..], save),
         ("save-as", &["<primary><shift>s"][..], save_as),
-        ("export", &["<primary><shift>e"][..], export),
+        ("export", &["<primary>e", "<primary><shift>e"][..], export),
     ] {
         let a = gio::SimpleAction::new(name, None);
+        button
+            .bind_property("sensitive", &a, "enabled")
+            .sync_create()
+            .build();
         let b = button.clone();
+        let window = window.downgrade();
         a.connect_activate(move |_, _| {
+            if !window
+                .upgrade()
+                .is_some_and(|w| !native_dialog::modal_child_open(&w))
+            {
+                return;
+            }
             if b.is_sensitive() {
                 b.emit_clicked();
             }
@@ -2256,22 +2331,20 @@ mod tests {
     use super::{
         CANVAS_NATURAL_HEIGHT, CANVAS_NATURAL_WIDTH, CREATIVE_FOCUS_CLASS, CanvasSiteAction, Cli,
         PickerGesture, PickerLocalHistory, STARTER_LOOKS, VORONOI_MATCHING_LABELS,
-        accessible_site_label,
-        application_flags, canvas_site_action, contextual_chrome, divider_from_canvas_x,
-        embedded_example_pixbuf, example, marker_hit_test, picker_lightness_sequence,
-        picker_plane_encoded_sample,
-        picker_plane_physical_size, preset_selection_identity, preset_selection_index,
-        selected_user_preset_index, site_label, split_divider_hit, unified_preset_labels,
-        visible_voronoi_matching_at, visible_voronoi_matching_index,
-        workspace_can_preserve_inspector_width, workspace_split_bounds,
-        workspace_split_position_for_inspector_width,
+        accessible_site_label, application_flags, canvas_site_action, contextual_chrome,
+        divider_from_canvas_x, embedded_example_pixbuf, example, marker_hit_test,
+        picker_lightness_sequence, picker_plane_encoded_sample, picker_plane_physical_size,
+        preset_selection_identity, preset_selection_index, selected_user_preset_index, site_label,
+        split_divider_hit, unified_preset_labels, visible_voronoi_matching_at,
+        visible_voronoi_matching_index, workspace_can_preserve_inspector_width,
+        workspace_split_bounds, workspace_split_position_for_inspector_width,
     };
-    use std::path::PathBuf;
     use chromiator::{
         color::{ColorModel, DraftColor},
         document::{Recipe, VoronoiMatching},
         preset::{Preset, PresetEntry},
     };
+    use std::path::PathBuf;
 
     #[test]
     fn creator_matching_menu_parks_okhsl_without_removing_its_mode() {
@@ -2335,7 +2408,10 @@ mod tests {
             preset_selection_index(Some(&identity), &reordered),
             Some(STARTER_LOOKS.len() + 1)
         );
-        assert_eq!(preset_selection_index(Some(&identity), &reordered[1..]), None);
+        assert_eq!(
+            preset_selection_index(Some(&identity), &reordered[1..]),
+            None
+        );
     }
 
     #[test]
@@ -2367,8 +2443,14 @@ mod tests {
         assert_eq!(workspace_split_bounds(1024, 12), (344, 652));
         assert_eq!(workspace_split_bounds(716, 12), (344, 344));
         assert_eq!(workspace_split_bounds(1024, 18), (344, 646));
-        assert_eq!(workspace_split_position_for_inspector_width(1024, 512, 12), 500);
-        assert_eq!(workspace_split_position_for_inspector_width(1180, 512, 12), 656);
+        assert_eq!(
+            workspace_split_position_for_inspector_width(1024, 512, 12),
+            500
+        );
+        assert_eq!(
+            workspace_split_position_for_inspector_width(1180, 512, 12),
+            656
+        );
         assert!(!workspace_can_preserve_inspector_width(716, 512));
         assert!(workspace_can_preserve_inspector_width(1180, 512));
     }

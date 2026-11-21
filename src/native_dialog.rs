@@ -10,6 +10,72 @@ use std::task::{Poll, Waker};
 
 use gtk::prelude::*;
 
+/// Tests only this process's GTK windows, following real modal/transient ownership.
+/// A compositor's activation hint is not a reliable substitute for modal ownership.
+pub fn modal_child_open(parent: &impl IsA<gtk::Window>) -> bool {
+    gtk::Window::list_toplevels().into_iter().any(|widget| {
+        let Some(window) = widget.downcast_ref::<gtk::Window>() else {
+            return false;
+        };
+        if !window.is_visible() || !window.is_modal() {
+            return false;
+        }
+        let mut transient = window.transient_for();
+        for _ in 0..16 {
+            let Some(window) = transient else {
+                break;
+            };
+            if window == *parent.as_ref() {
+                return true;
+            }
+            transient = window.transient_for();
+        }
+        false
+    })
+}
+
+/// Native modal conventions shared by confirmations, forms, pickers and help.
+/// Restore the previously focused control after dismissal; never accept on Escape.
+pub fn prepare_modal(window: &impl IsA<gtk::Window>, parent: &impl IsA<gtk::Window>) {
+    let window = window.as_ref();
+    window.add_css_class("creative-suite");
+    window.set_accessible_role(gtk::AccessibleRole::Dialog);
+    let previous = Rc::new(RefCell::new(None::<glib::WeakRef<gtk::Widget>>));
+    let parent = parent.as_ref().downgrade();
+    window.connect_map({
+        let previous = previous.clone();
+        let parent = parent.clone();
+        move |_| {
+            *previous.borrow_mut() = parent
+                .upgrade()
+                .and_then(|p| gtk::prelude::GtkWindowExt::focus(&p))
+                .map(|w| w.downgrade());
+        }
+    });
+    window.connect_hide(move |_| {
+        if let Some(widget) = previous.borrow().as_ref().and_then(glib::WeakRef::upgrade) {
+            glib::idle_add_local_once(move || {
+                if widget.is_mapped() {
+                    widget.grab_focus();
+                }
+            });
+        }
+    });
+    let keys = gtk::EventControllerKey::new();
+    let weak = window.downgrade();
+    keys.connect_key_pressed(move |_, key, _, _| {
+        if key == gtk::gdk::Key::Escape {
+            if let Some(window) = weak.upgrade() {
+                window.close();
+            }
+            gtk::glib::Propagation::Stop
+        } else {
+            gtk::glib::Propagation::Proceed
+        }
+    });
+    window.add_controller(keys);
+}
+
 /// Visual emphasis for an explicitly destructive response.
 #[derive(Clone, Copy)]
 pub enum ResponseAppearance {
@@ -132,26 +198,42 @@ impl AlertDialog {
         if let Some(parent) = parent {
             window.set_transient_for(Some(parent));
         }
+        let header = gtk::HeaderBar::new();
+        header.add_css_class("suite-header");
+        window.set_titlebar(Some(&header));
         let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(16)
-            .margin_top(16)
-            .margin_bottom(16)
-            .margin_start(18)
-            .margin_end(18)
             .build();
+        window.add_css_class("creative-suite");
+        content.add_css_class("suite-dialog-content");
+        let heading = gtk::Label::builder()
+            .label(&self.heading)
+            .wrap(true)
+            .xalign(0.0)
+            .css_classes(["title-2"])
+            .build();
+        content.append(&heading);
         let label = gtk::Label::builder()
             .label(&self.body)
             .wrap(true)
             .max_width_chars(64)
             .xalign(0.0)
             .build();
-        content.append(&label);
+        let scroll = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vscrollbar_policy(gtk::PolicyType::Automatic)
+            .max_content_height(360)
+            .propagate_natural_height(true)
+            .child(&label)
+            .build();
+        content.append(&scroll);
         let actions = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(8)
             .halign(gtk::Align::End)
             .build();
+        actions.add_css_class("suite-dialog-actions");
         let mut responses = self.responses.borrow().clone();
         if responses.is_empty() {
             responses.push(("cancel".into(), "Close".into(), false));
@@ -168,7 +250,12 @@ impl AlertDialog {
             actions.append(&button);
             if Some(index) == default_index {
                 window.set_default_widget(Some(&button));
-                button.grab_focus();
+                let button = button.downgrade();
+                window.connect_map(move |_| {
+                    if let Some(button) = button.upgrade() {
+                        button.grab_focus();
+                    }
+                });
             }
             let completion = completion.clone();
             let weak_window = window.downgrade();
@@ -181,6 +268,9 @@ impl AlertDialog {
         }
         content.append(&actions);
         window.set_child(Some(&content));
+        if let Some(parent) = parent {
+            prepare_modal(&window, parent);
+        }
         let closed = completion.clone();
         window.connect_close_request(move |_| {
             complete(&closed, "cancel");

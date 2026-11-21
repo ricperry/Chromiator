@@ -3,5 +3,6 @@
   <gresource prefix="/io/github/chromiator/Chromiator">
     <file preprocess="xml-stripblanks">window.ui</file>
     <file>chromiator.css</file>
+    <file alias="icons/scalable/apps/io.github.chromiator.Chromiator.svg">../packaging/io.github.chromiator.Chromiator.svg</file>
   </gresource>
 </gresources>

@@ -3,6 +3,14 @@
 Chromiator is distributed under GPL-3.0-or-later; see [LICENSE.md](LICENSE.md).
 Dependencies and adapted code retain their upstream copyrights and licenses.
 
+## Shared Creatiator code
+
+The checked-in `shared/creatiator` crate contains the suite's shared system-theme
+bridge, GTK stylesheet, and double-precision sRGB transfer functions. It is
+GPL-3.0-or-later; see its `LICENSE` and `PROVENANCE.md`. Package notices include
+both files. This local path dependency is included in source snapshots and is
+not fetched from a registry. Application-owned f32 processing is unchanged.
+
 ## Rust libraries
 
 The locked dependency inventory and license/notice files shipped with those

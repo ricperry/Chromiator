@@ -48,6 +48,31 @@ class RuntimeInputTests(unittest.TestCase):
             self.assertEqual(
                 (copied / "examples/SpectrumBreakpoint.png").read_bytes(), b"spectrum")
 
+    def test_both_source_snapshots_include_standalone_suite_and_help_inputs(self):
+        with tempfile.TemporaryDirectory() as location:
+            root = Path(location)
+            source = root / "appimage-source"
+            flatpak_work = root / "flatpak"
+            flatpak_work.mkdir()
+            with (mock.patch.object(build.subprocess, "check_output", return_value="[source.crates-io]\n"),
+                  mock.patch.object(build, "run", side_effect=RuntimeError("stop before package build"))):
+                build.appimage_snapshot(source)
+                with self.assertRaisesRegex(RuntimeError, "stop before package build"):
+                    build.flatpak(flatpak_work, "0.3.0", "x86_64",
+                                  SimpleNamespace(runtime="49"))
+            for snapshot in [source, flatpak_work / "source"]:
+                for name in ["docs/KEYBOARD_SHORTCUTS.txt", "docs/QUICK_HELP.txt",
+                             "shared/creatiator/Cargo.toml", "shared/creatiator/LICENSE",
+                             "shared/creatiator/src/lib.rs", "shared/creatiator/src/color.rs",
+                             "shared/creatiator/src/theme.rs",
+                             "shared/creatiator/resources/creative-suite.css",
+                             "packaging/io.github.chromiator.Chromiator.svg"]:
+                    self.assertEqual((snapshot / name).read_bytes(), (ROOT / name).read_bytes())
+                self.assertFalse((snapshot / "shared/creatiator/target").exists())
+                self.assertFalse((snapshot / "resources/creative-suite.css").exists())
+                self.assertFalse((snapshot / "assets/SplashMockup1.kra").exists())
+                self.assertIn('path = "shared/creatiator"', (snapshot / "Cargo.toml").read_text())
+
     def test_bundle_adwaita_theme_and_copyright(self):
         with tempfile.TemporaryDirectory() as location:
             root = Path(location)

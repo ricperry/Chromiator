@@ -1,10 +1,6 @@
 # Chromiator
 
-**Linux downloads:** [Chromiator 0.3.0 preview](https://github.com/ricperry/Chromiator/releases/tag/v0.3.0)
-provides x86_64 AppImage and Flatpak packages, source, license notices, and
-checksums. This is a pre-alpha release; see the [release notes](docs/RELEASE_0.3.0.md)
-for installation instructions, verification scope, and compatibility limits.
-See [distribution details](docs/DISTRIBUTION.md) for package evidence.
+Part of [**Creatiator Suite**](https://ricperry.github.io/CreatiatorSuite/), alongside Toniator and Bezziator.
 
 Chromiator is an artist-directed perceptual color-space partitioning and remapping
 application for Linux. It uses editable Voronoi sites in color space to simplify,
@@ -16,7 +12,13 @@ color reduction, or softly blended recoloring. You control which Source colors
 define the regions and which Target colors replace them. Regions are determined
 by color similarity, not by a pixel's location on the canvas.
 
-## Installation
+## Get the app
+
+**Linux downloads:** [Chromiator 0.3.0 preview](https://github.com/ricperry/Chromiator/releases/tag/v0.3.0)
+provides x86_64 AppImage and Flatpak packages, source, license notices, and
+checksums. This is a pre-alpha release; see the [release notes](docs/RELEASE_0.3.0.md)
+for installation instructions, verification scope, and compatibility limits.
+See [distribution details](docs/DISTRIBUTION.md) for package evidence.
 
 Chromiator uses native GTK4 widgets and runs on Linux, with Fedora and
 GNOME/Wayland as its primary environment. It requires GTK 4.12 or newer and a
@@ -50,7 +52,7 @@ chromiator --open /path/to/artwork.png
 chromiator --open /path/to/project.chromiator
 ```
 
-## Getting started
+## First steps
 
 1. Open an image, browse an existing project, or try the Spectrum Example from
    the welcome screen.
@@ -65,13 +67,15 @@ keep their own. Each site attaches to a real source pixel, and its Target starts
 at that sampled color. Transparent pixels and isolated single-pixel noise do not
 add sites on normal-sized images.
 
-## Canvas and color sites
+## Creative workflows
+
+### Canvas and color sites
 
 **Source** displays the original image. **Result** displays the processed image.
 **Split** displays Result on the left and Source on the right; drag the divider
-to reveal either side. Hide the adjustments panel when you want more canvas space.
-With adjustments hidden, Save, Undo, and Redo move into the Document menu so the
-window can shrink to its 600 px compact minimum; showing the panel restores the
+to reveal either side. Hide Settings when you want more canvas space.
+With Settings hidden, Save, Undo, and Redo remain in Main Menu so the
+window can shrink to its 600 px compact minimum; showing Settings restores the
 toolbar controls and the wider workspace minimum.
 
 Click visible artwork to create a site from that color. A Source sample attaches
@@ -98,7 +102,7 @@ Source and Target pickers support perceptual color controls as well as RGB value
 and hexadecimal input. Changes are committed when you select a color; Cancel
 leaves the original value alone.
 
-## Color mapping settings
+### Color mapping settings
 
 | Setting | What it does |
 | --- | --- |
@@ -118,7 +122,7 @@ pixels. Both the initial and scheduled previews process the full source before
 the result is reduced to fit the 1600-pixel preview limit. A PNG8 export reduced
 with the same sampling therefore matches the preview's displayed pixels.
 
-## Presets
+### Presets
 
 The built-in library offers nineteen starting points:
 
@@ -134,12 +138,12 @@ discard subtle color information; others use smoothing and soft transitions.
 Print-inspired names describe the palette and reduction style, not simulated
 paper texture, halftones, or physical ink behavior.
 
-Choose **Presets → Select Preset...** to browse built-in and personal looks.
+Choose **Main Menu → File → Select Preset…** to browse built-in and personal looks.
 Select a look and choose **Apply** to replace the processing settings; Cancel
 leaves the current settings unchanged. The change is one undoable edit. Choose
-**Presets → Load Preset...** to apply a current `.chromiator` project's
+**Main Menu → File → Load Preset…** to apply a current `.chromiator` project's
 processing recipe or a current preset `.json` file without replacing the open
-artwork or project. **Presets → Save Preset...** stores the current processing
+artwork or project. **Main Menu → File → Save Preset…** stores the current processing
 settings for reuse; it does not include source artwork or image-marker
 positions. Built-ins are not overwritten when you save a personal preset.
 
@@ -148,7 +152,7 @@ Personal presets live in `$XDG_DATA_HOME/chromiator/presets`, normally
 personal preset folder or refresh its list after external changes. The app
 reports invalid preset files without preventing valid presets from loading.
 
-## Projects and export
+### Projects and export
 
 **Save Project** writes a `.chromiator` file containing the original artwork and
 editable processing settings. **Save Project As...** creates another project file.
@@ -172,22 +176,55 @@ backups. Older unsupported formats and the former project extension are not
 automatically migrated. Application data is stored under
 `$XDG_DATA_HOME/chromiator`, normally `~/.local/share/chromiator`.
 
-## Keyboard navigation
+## Keyboard and accessibility
 
 | Shortcut | Action |
 | --- | --- |
 | Ctrl+O | Open artwork or a project. |
 | Ctrl+S | Save project. |
 | Ctrl+Shift+S | Save project as. |
-| Ctrl+Shift+E | Export image. |
+| Ctrl+E | Export image (Ctrl+Shift+E is retained). |
+| Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y | Undo / Redo / Redo. Focused text fields keep native text history. |
+| Ctrl+Q | Quit after resolving unsaved changes. |
+| Ctrl+, | Show or hide Settings. |
+| F10 | Open Main Menu. |
+| F1 / Ctrl+? | Bundled Help / Keyboard Shortcuts. |
+| Escape | Cancel or close a dialog. |
 | Tab / Shift+Tab | Move between controls. |
 | F6 / Shift+F6 | Move between the canvas, mapping controls, and site list. |
 | Alt+M / S / T / B | Focus Matching, Smoothing, Transition width, or Blend space. |
 | Alt+I / P / F | Focus Influence, Source position, or Footprint in an expanded site. |
 | Alt+C / H | Focus Color model or Hex in a color picker. |
 
-Undo and Redo are available in the toolbar. Controls expose accessible names
-and state through GTK's accessibility interfaces.
+Main Menu groups File, Edit, View, and Help. The header keeps Open, Save, Undo,
+and Redo on the left, with Settings and Main Menu on the right. Presets and Export
+are in File. Focused text fields retain their native editing shortcuts; dialogs
+keep local edits separate from document history. The image fits the canvas
+automatically; zoom commands are not currently available.
+
+Controls expose GTK accessible names and state through AT-SPI2. The target is
+WCAG 2.2 AA interpreted for desktop software with WCAG2ICT; this is not a
+compliance certification. See [accessibility scope and gaps](docs/ACCESSIBILITY.md).
+
+## Documentation
+
+- [Using Chromiator](docs/USING_CHROMIATOR.md): workflow guide and linked references.
+- [Interface conventions](docs/INTERFACE_CONVENTIONS.md): shared Creatiator Suite controls.
+- [Accessibility](docs/ACCESSIBILITY.md): keyboard behavior, verification, and limits.
+- [Architecture](docs/ARCHITECTURE.md): document and processing ownership.
+- [Distribution](docs/DISTRIBUTION.md): package evidence and compatibility.
+- [Issue ledger](ISSUES.md): tracked work and known issues.
+
+## Development
+
+Build with `cargo build --locked`; check with `cargo test --locked --all-targets`
+and `cargo clippy --locked --all-targets --all-features -- -D warnings`.
+See [building](docs/BUILDING.md) for prerequisites and private GTK validation.
+The checked-in `shared/creatiator` crate supplies common system-theme integration,
+GTK presentation, and double-precision sRGB transfers. Application resources embed
+Chromiator's stylesheet, icon, and help text; no sibling checkout or published
+shared crate is required to build or run it. The native f32 processing pipeline
+and app-owned documents, presets, history, and color-site controls remain local.
 
 ## License and credits
 
@@ -196,7 +233,7 @@ any later version. See [LICENSE.md](LICENSE.md) for the unmodified license text
 and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for library and color-science
 credits. Third-party components retain their respective licenses.
 
-## Support development
+### Support development
 
 If you find Chromiator useful, you can support development with an optional
 [tip on Ko-fi](https://ko-fi.com/silentbutdigitaldesigns).

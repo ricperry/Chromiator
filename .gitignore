@@ -2,3 +2,8 @@
 /tests/artifacts/
 *.chromiator
 !/tests/fixtures/release-0.2.0/*.chromiator
+
+# Local agent evidence and Python caches are not publication inputs.
+/.codex-work/
+__pycache__/
+*.pyc

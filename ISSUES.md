@@ -84,6 +84,21 @@ Unresolved issues are grouped by their primary ownership area and ordered by sev
 - [x] **THR-027** — `done` · P2 · Color output — Finalized the bounded-sRGB output contract: PNG RGBA8/RGBA16 is encoded and tagged sRGB; OpenEXR RGBA32F is a linear-sRGB high-precision intermediate with no ICC/HDR claim. JPEG and other export formats remain unavailable rather than silently down-converted. Wide-gamut intent, PQ/HLG, Rec.2020, tone mapping, and display-specific grading are outside this palette-reduction app and belong downstream. Completed by explicit product decision and existing PNG/EXR precision/alpha fixtures on 2026-07-16.
 - [ ] **THR-021** — `open` · P2 · Evidence — Programmatically compare asserted and actual sidecar semantics and improve detection of blank or semantically incomplete light-colored captures.
 
+- [ ] **THR-079** — `open` · P2 · Image I/O — Add JPEG XL (`.jxl`) support
+  for source-image import and full-resolution result export. Requested
+  2026-10-14; tracker-only entry, with implementation not authorized. Before
+  implementation, settle supported precision/profile behavior and lossless/lossy
+  export options within the existing bounded-sRGB output policy; codec selection
+  remains open. Acceptance requires integrated open-file filters and export
+  format selection, background decoding/encoding, and preservation of alpha,
+  profile interpretation, and supported precision through the canonical
+  floating-point pipeline. Verify representative import → edit → export →
+  reopen cases, preview/output agreement within the selected encoding policy,
+  clear unsupported/corrupt-input errors that preserve the active document,
+  and codec availability in both AppImage and Flatpak packages. Animation and
+  expanded HDR/wide-gamut features are outside this issue. Cross-reference
+  THR-027, THR-035, THR-071, and THR-075.
+
 ### P3 — Parked research
 
 - [ ] **THR-058** — `open` · P3 · Voronoi color matching research — **Perceptual (OKHSL)** processing is abandoned for the current product direction after the corrected HSV cone matched the intended dark-value behavior without adding another creator-facing model. Current parked state: OKHSL matching is absent from the GTK menu while its enum, conversion, processing, CLI fixture path, persistence support, and focused tests remain as dormant code; the OKHSL picker does not select this processing mode. Reconsider the experiment only with a named creative advantage, representative image corpus, explicit endpoint-aware geometry, and comparisons against corrected HSV and Cartesian OKLab. Until that future research is intentionally activated, it must not reappear in the normal Matching workflow. Cross-reference THR-051, THR-056, and THR-057.
@@ -316,6 +331,21 @@ screenshot request failed, so GNOME visual acceptance remains pending.
 > historical. THR-066 remains open for pre-alpha format/preset cleanup.
 
 ## Unresolved — release verification and distribution
+
+- [ ] **THR-080** — `open` · P2 · Windows distribution — Add a Windows version
+  of Chromiator. Requested 2026-10-14; tracker-only, implementation not started.
+  Plan the supported Windows versions, architectures, native GTK dependencies,
+  and distribution format before implementation. Preserve the existing editing,
+  color-processing, project/preset, and image-format capabilities. Acceptance
+  requires a reproducible package and testing on Windows: launch, import, edit,
+  compare, export, save/reopen, user preset storage, file dialogs, keyboard
+  navigation, and display scaling. Cross-reference THR-071 and THR-079.
+
+- [ ] **THR-081** — `open` · P3 · Deferred macOS distribution — A Mac version
+  is explicitly deferred by the user (2026-10-14), who does not have a Mac
+  available for testing. Do not start implementation or release work. Revisit
+  only when Mac testing is available and the user reactivates this work;
+  building alone would not establish native runtime or UI compatibility.
 
 - [ ] **THR-070** — `in-progress` · P1 · Release evidence — Freeze v0.2.0, project v6,
   preset v3, and all 19 built-ins as read-only golden anchors; generate compact
@@ -700,3 +730,14 @@ screenshot request failed, so GNOME visual acceptance remains pending.
   stderr. The prior AppImage was not rebuilt for this initializer, so this is
   not packaged-app evidence. Real GNOME/portal and user acceptance remain
   pending. Cross-reference THR-046.
+
+- [x] **THR-082** — `done` · P1 · About/accessibility lifecycle — Private native
+  testing reproduced a GTK accessibility-cache crash after semantic About Close
+  and Settings toggle, both before and after Creatiator Suite dependency
+  alignment. About is now cached per app window, hidden on dismissal, and
+  destroyed with its parent. The original route, four repeated cycles, native
+  Escape/Ctrl+comma input, and a 600 px compact layout passed with readback and
+  rendered inspection; strict Clippy passes. See
+  `docs/CREATIATOR_SUITE.md` for reconstructed-baseline provenance, evidence,
+  checks, and limits. This is an engineering fix, not GNOME/Mutter, full
+  screen-reader, user, or package acceptance.

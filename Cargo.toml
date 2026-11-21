@@ -7,17 +7,18 @@ description = "Artist-directed perceptual color partitioning and remapping for G
 
 [dependencies]
 anyhow = "1.0"
+creatiator = { path = "shared/creatiator", features = ["gtk"] }
 crossbeam-channel = "0.5"
 exr = "1.74"
-gdk-pixbuf = "0.21"
-gio = "0.21"
-glib = "0.21"
-gtk = { package = "gtk4", version = "0.10", features = ["v4_12"] }
+gdk-pixbuf = "=0.22.0"
+gio = "=0.22.8"
+glib = "=0.22.8"
+gtk = { package = "gtk4", version = "=0.11.4", features = ["v4_12"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "exr", "gif", "jpeg", "png", "tiff", "webp"] }
 moxcms = "0.8.1"
 png = "0.18"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = { version = "1.0", features = ["float_roundtrip"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = { version = "=1.0.151", features = ["float_roundtrip"] }
 tempfile = "3.20"
 thiserror = "2.0"
 zip = { version = "2.4", default-features = false, features = ["deflate"] }

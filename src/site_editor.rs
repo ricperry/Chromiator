@@ -10,6 +10,7 @@ pub(super) fn group_selection(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
     let add = gtk::Button::with_label("+");
     add.set_halign(gtk::Align::End);
     add.set_tooltip_text(Some("Add a detached Source color"));
+    add.reset_relation(gtk::AccessibleRelation::LabelledBy);
     add.update_property(&[
         gtk::accessible::Property::Label("Add Source color"),
         gtk::accessible::Property::Description("Open the color picker to create a detached site. Cancel adds nothing."),

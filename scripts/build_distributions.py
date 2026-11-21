@@ -77,6 +77,10 @@ def install_metadata(prefix):
     for name in ["LICENSE.md", "THIRD_PARTY_NOTICES.md"]:
         shutil.copy2(ROOT / name, notices)
     shutil.copytree(ROOT / "licenses", notices / "licenses")
+    common_notices = notices / "creatiator"
+    common_notices.mkdir()
+    for name in ["LICENSE", "PROVENANCE.md"]:
+        shutil.copy2(ROOT / "shared/creatiator" / name, common_notices / name)
 
 
 def copy_spectrum_example(source_snapshot, repository=ROOT):
@@ -84,6 +88,22 @@ def copy_spectrum_example(source_snapshot, repository=ROOT):
     example = Path(source_snapshot) / "assets/examples"
     example.mkdir(parents=True, exist_ok=True)
     shutil.copy2(Path(repository) / "assets/examples/SpectrumBreakpoint.png", example)
+
+
+def copy_suite_build_inputs(source_snapshot, repository=ROOT):
+    """Keep path dependencies and embedded help self-contained in both package snapshots."""
+    repository = Path(repository)
+    source_snapshot = Path(source_snapshot)
+    help_dir = source_snapshot / "docs"
+    help_dir.mkdir(parents=True, exist_ok=True)
+    for name in ["KEYBOARD_SHORTCUTS.txt", "QUICK_HELP.txt"]:
+        shutil.copy2(repository / "docs" / name, help_dir / name)
+    common = source_snapshot / "shared/creatiator"
+    common.mkdir(parents=True, exist_ok=True)
+    for name in ["Cargo.toml", "LICENSE", "PROVENANCE.md", "README.md"]:
+        shutil.copy2(repository / "shared/creatiator" / name, common / name)
+    for name in ["src", "resources"]:
+        shutil.copytree(repository / "shared/creatiator" / name, common / name)
 
 
 def bundle_adwaita_icons(appdir, source=Path("/usr/share/icons/Adwaita"),
@@ -115,6 +135,7 @@ def appimage_snapshot(source):
     (source / "packaging/appimage").mkdir()
     shutil.copy2(APPIMAGE_LOCK, source / "packaging/appimage/build-lock.json")
     copy_spectrum_example(source)
+    copy_suite_build_inputs(source)
     scripts = source / "scripts"
     scripts.mkdir()
     for name in ["build_distributions.py", "audit_appimage.py", "generate_license_notices.py"]:
@@ -288,6 +309,7 @@ def flatpak(work, version, arch, args):
     for name in ["src", "resources", "licenses", "packaging"]:
         shutil.copytree(ROOT / name, source / name)
     copy_spectrum_example(source)
+    copy_suite_build_inputs(source)
     vendor = source / "vendor"
     config = subprocess.check_output(
         ["cargo", "vendor", "--locked", str(vendor)], cwd=source, text=True)
@@ -303,6 +325,8 @@ def flatpak(work, version, arch, args):
         f"install -Dm644 packaging/{APP_ID}.metainfo.xml /app/share/metainfo/{APP_ID}.metainfo.xml",
         "mkdir -p /app/share/licenses/chromiator",
         "cp -r LICENSE.md THIRD_PARTY_NOTICES.md licenses /app/share/licenses/chromiator/",
+        "mkdir -p /app/share/licenses/chromiator/creatiator",
+        "cp shared/creatiator/LICENSE shared/creatiator/PROVENANCE.md /app/share/licenses/chromiator/creatiator/",
     ]
     manifest = {
         "app-id": APP_ID, "runtime": "org.gnome.Platform", "runtime-version": args.runtime,

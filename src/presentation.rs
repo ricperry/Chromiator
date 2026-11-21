@@ -44,11 +44,7 @@ type PickerModelSpec = ([&'static str; 3], [(f64, f64); 3], [u32; 3]);
 
 fn picker_model_spec(model: ColorModel) -> PickerModelSpec {
     match model {
-        ColorModel::Rgb => (
-            ["Red", "Green", "Blue"],
-            [(0.0, 255.0); 3],
-            [0; 3],
-        ),
+        ColorModel::Rgb => (["Red", "Green", "Blue"], [(0.0, 255.0); 3], [0; 3]),
         ColorModel::Hsv => (
             ["Hue", "Saturation", "Value"],
             [(0.0, 360.0), (0.0, 100.0), (0.0, 100.0)],
@@ -73,11 +69,21 @@ fn configure_picker_model(controls: &PickerControls) {
     let model = controls.model.get();
     let (names, bounds, digits) = picker_model_spec(model);
     for index in 0..3 {
-        let unit = if model == ColorModel::Rgb { "0-255" } else if index == 0 { "degrees" } else { "%" };
+        let unit = if model == ColorModel::Rgb {
+            "0-255"
+        } else if index == 0 {
+            "degrees"
+        } else {
+            "%"
+        };
         controls.labels[index].set_label(&format!("{} ({unit})", names[index]));
         controls.adjustments[index].set_lower(bounds[index].0);
         controls.adjustments[index].set_upper(bounds[index].1);
-        controls.adjustments[index].set_step_increment(if model == ColorModel::Rgb { 1.0 } else { 0.1 });
+        controls.adjustments[index].set_step_increment(if model == ColorModel::Rgb {
+            1.0
+        } else {
+            0.1
+        });
         controls.spins[index].set_digits(digits[index]);
         controls.spins[index].update_property(&[gtk::accessible::Property::Label(names[index])]);
         controls.scales[index].update_property(&[
@@ -93,7 +99,9 @@ fn configure_picker_model(controls: &PickerControls) {
         "Arrow keys adjust the color, Shift makes fine adjustments, Home returns to neutral"
     };
     controls.wheel.set_tooltip_text(Some(description));
-    controls.wheel.update_property(&[gtk::accessible::Property::Description(description)]);
+    controls
+        .wheel
+        .update_property(&[gtk::accessible::Property::Description(description)]);
     controls.syncing.set(was_syncing);
 }
 
@@ -177,8 +185,7 @@ pub(super) fn present_color_picker(
     let original = match purpose {
         PickerPurpose::Source => selected_source_color(state),
         PickerPurpose::Target => selected_output_color(state),
-        PickerPurpose::NewSite => state.borrow().session.document()
-            .map(|_| [0.214_041_14; 3]),
+        PickerPurpose::NewSite => state.borrow().session.document().map(|_| [0.214_041_14; 3]),
     };
     let Some(original) = original else {
         return;
@@ -230,6 +237,7 @@ pub(super) fn present_color_picker(
         .valign(gtk::Align::Start)
         .build();
     wheel.add_css_class(CREATIVE_FOCUS_CLASS);
+    wheel.add_css_class("suite-canvas");
     *ui.audit_picker_plane.borrow_mut() = Some(wheel.clone());
     wheel.update_property(&[
         gtk::accessible::Property::Label("Color plane"),
@@ -285,7 +293,12 @@ pub(super) fn present_color_picker(
             for step in 0..=128 {
                 let fraction = f64::from(step) / 128.0;
                 let mut values = original_values;
-                values[index] = fraction * if model != ColorModel::Rgb && index == 0 { 360.0 } else { 1.0 };
+                values[index] = fraction
+                    * if model != ColorModel::Rgb && index == 0 {
+                        360.0
+                    } else {
+                        1.0
+                    };
                 let mut sample = original;
                 sample.set_values(model, values);
                 let rgb = sample.encoded();
@@ -293,10 +306,34 @@ pub(super) fn present_color_picker(
             }
             let radius = 5.0;
             ctx.new_sub_path();
-            ctx.arc(x + w - radius, y + radius, radius, -std::f64::consts::FRAC_PI_2, 0.0);
-            ctx.arc(x + w - radius, y + 28.0 - radius, radius, 0.0, std::f64::consts::FRAC_PI_2);
-            ctx.arc(x + radius, y + 28.0 - radius, radius, std::f64::consts::FRAC_PI_2, std::f64::consts::PI);
-            ctx.arc(x + radius, y + radius, radius, std::f64::consts::PI, 3.0 * std::f64::consts::FRAC_PI_2);
+            ctx.arc(
+                x + w - radius,
+                y + radius,
+                radius,
+                -std::f64::consts::FRAC_PI_2,
+                0.0,
+            );
+            ctx.arc(
+                x + w - radius,
+                y + 28.0 - radius,
+                radius,
+                0.0,
+                std::f64::consts::FRAC_PI_2,
+            );
+            ctx.arc(
+                x + radius,
+                y + 28.0 - radius,
+                radius,
+                std::f64::consts::FRAC_PI_2,
+                std::f64::consts::PI,
+            );
+            ctx.arc(
+                x + radius,
+                y + radius,
+                radius,
+                std::f64::consts::PI,
+                3.0 * std::f64::consts::FRAC_PI_2,
+            );
             ctx.close_path();
             let _ = ctx.set_source(&gradient);
             let _ = ctx.fill();
@@ -305,14 +342,22 @@ pub(super) fn present_color_picker(
     });
     let controls_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
     controls_box.set_width_request(360);
-    let model_label = gtk::Label::builder().label("_Color model").use_underline(true).xalign(0.0).build();
+    let model_label = gtk::Label::builder()
+        .label("_Color model")
+        .use_underline(true)
+        .xalign(0.0)
+        .build();
     model_label.set_mnemonic_widget(Some(&model_dropdown));
-    model_dropdown.update_relation(&[gtk::accessible::Relation::LabelledBy(&[model_label.upcast_ref()])]);
+    model_dropdown.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
+        model_label.upcast_ref()
+    ])]);
     controls_box.append(&model_label);
     controls_box.append(&model_dropdown);
     for index in 0..3 {
         labels[index].set_mnemonic_widget(Some(&spins[index]));
-        spins[index].update_relation(&[gtk::accessible::Relation::LabelledBy(&[labels[index].upcast_ref()])]);
+        spins[index].update_relation(&[gtk::accessible::Relation::LabelledBy(&[
+            labels[index].upcast_ref()
+        ])]);
         let row = gtk::Box::new(gtk::Orientation::Vertical, 4);
         row.append(&labels[index]);
         let linked = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -329,9 +374,15 @@ pub(super) fn present_color_picker(
     let hex = gtk::Entry::builder().placeholder_text("#RRGGBB").build();
     *ui.audit_picker_hex.borrow_mut() = Some(hex.clone());
     hex.update_property(&[gtk::accessible::Property::Label("Hex color")]);
-    let hex_label = gtk::Label::builder().label("_Hex (encoded sRGB)").use_underline(true).xalign(0.0).build();
+    let hex_label = gtk::Label::builder()
+        .label("_Hex (encoded sRGB)")
+        .use_underline(true)
+        .xalign(0.0)
+        .build();
     hex_label.set_mnemonic_widget(Some(&hex));
-    hex.update_relation(&[gtk::accessible::Relation::LabelledBy(&[hex_label.upcast_ref()])]);
+    hex.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
+        hex_label.upcast_ref()
+    ])]);
     controls_box.append(&hex_label);
     controls_box.append(&hex);
     let original_swatch = gtk::DrawingArea::builder()
@@ -411,6 +462,7 @@ pub(super) fn present_color_picker(
     header.pack_start(&local_redo);
     header.set_title_widget(Some(&gtk::Label::new(Some(picker_title))));
     dialog.set_titlebar(Some(&header));
+    native_dialog::prepare_modal(&dialog, &ui.window);
     dialog.set_child(Some(&content));
     let picker_history = Rc::new(RefCell::new(PickerLocalHistory::default()));
     let sync_picker_history: Rc<dyn Fn()> = Rc::new({
@@ -662,7 +714,10 @@ pub(super) fn present_color_picker(
                     gtk::gdk::Key::Right => values[0] = (values[0] + step).min(1.0),
                     gtk::gdk::Key::Up => values[1] = (values[1] + step).min(1.0),
                     gtk::gdk::Key::Down => values[1] = (values[1] - step).max(0.0),
-                    gtk::gdk::Key::Home => { values[0] = 0.0; values[1] = 0.0; }
+                    gtk::gdk::Key::Home => {
+                        values[0] = 0.0;
+                        values[1] = 0.0;
+                    }
                     _ => return glib::Propagation::Proceed,
                 }
             } else if model == ColorModel::Okhsl {
@@ -816,10 +871,14 @@ pub(super) fn present_color_picker(
             if key == gtk::gdk::Key::Escape {
                 dialog.close();
                 glib::Propagation::Stop
-            } else if key == gtk::gdk::Key::z
+            } else if (key == gtk::gdk::Key::z || key == gtk::gdk::Key::y)
                 && modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                && !suite_interface::editable_focus(&dialog)
             {
-                picker_history_step(modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK));
+                picker_history_step(
+                    key == gtk::gdk::Key::y
+                        || modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK),
+                );
                 glib::Propagation::Stop
             } else {
                 glib::Propagation::Proceed
