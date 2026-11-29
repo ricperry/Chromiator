@@ -93,6 +93,7 @@ pub struct AlertDialog {
     heading: String,
     body: String,
     responses: RefCell<Vec<(String, String, bool)>>,
+    default_response: RefCell<Option<String>>,
 }
 
 /// Single-assignment completion, shared only on GTK's main thread.
@@ -145,6 +146,11 @@ impl AlertDialog {
         self.responses
             .borrow_mut()
             .push((id.into(), label.into(), false));
+    }
+
+    /// Explicitly chooses the initially focused response; dismissal still cancels.
+    pub fn set_default_response(&self, id: &str) {
+        *self.default_response.borrow_mut() = Some(id.to_owned());
     }
 
     /// Marks an existing response as destructive without changing its meaning.
@@ -240,7 +246,10 @@ impl AlertDialog {
         }
         let default_index = responses
             .iter()
-            .position(|response| response.0 == "cancel")
+            .position(|response| {
+                self.default_response.borrow().as_deref() == Some(response.0.as_str())
+            })
+            .or_else(|| responses.iter().position(|response| response.0 == "cancel"))
             .or_else(|| responses.iter().position(|response| !response.2));
         for (index, (id, label, destructive)) in responses.into_iter().enumerate() {
             let button = gtk::Button::with_label(&label);
@@ -314,6 +323,7 @@ impl AlertDialogBuilder {
             heading: self.heading,
             body: self.body,
             responses: RefCell::new(Vec::new()),
+            default_response: RefCell::new(None),
         }
     }
 }

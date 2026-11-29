@@ -122,6 +122,52 @@ def bundle_adwaita_icons(appdir, source=Path("/usr/share/icons/Adwaita"),
     shutil.copy2(copyright_file, notices / "adwaita-icon-theme.copyright")
 
 
+def bundle_fontconfig(appdir, source=Path("/etc/fonts"),
+                      copyright_file=Path("/usr/share/doc/fontconfig/copyright")):
+    """Keep the bundled parser paired with its builder's font configuration."""
+    source = Path(source)
+    if not (source / "fonts.conf").is_file():
+        raise SystemExit(f"Builder lacks Fontconfig configuration {source}")
+    # Debian conf.d links can target /usr/share/fontconfig. Dereference them so
+    # the package never falls through to a newer host configuration dialect.
+    shutil.copytree(source, Path(appdir) / "etc/fonts", symlinks=False, dirs_exist_ok=True)
+    copyright_file = Path(copyright_file)
+    if not copyright_file.is_file():
+        raise SystemExit(f"Builder lacks Fontconfig copyright file {copyright_file}")
+    notices = Path(appdir) / "usr/share/licenses/chromiator"
+    notices.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(copyright_file, notices / "fontconfig.copyright")
+
+
+def configure_gtk_hook(appdir):
+    """Use native Wayland, live desktop themes and the bundled parser configuration."""
+    hook = Path(appdir) / "apprun-hooks/linuxdeploy-plugin-gtk.sh"
+    lines = hook.read_text().splitlines()
+    # The pinned plugin computes a launch-only theme and forces GTK_THEME. That
+    # prevents the shared GTK bridge from following later desktop changes.
+    theme_start = next((i for i, line in enumerate(lines) if line.startswith("COLOR_SCHEME=")), None)
+    theme_end = next((i for i, line in enumerate(lines) if line.startswith("APPIMAGE_GTK_THEME=")), None)
+    if theme_start is not None and theme_end is not None:
+        del lines[theme_start:theme_end + 1]
+    lines = [line for line in lines if not line.startswith((
+        "export GDK_PIXBUF_MODULEDIR=", "export LD_LIBRARY_PATH=",
+        "export FONTCONFIG_PATH=", "export FONTCONFIG_FILE=",
+    ))]
+    lines = [
+        'export GDK_BACKEND="${GDK_BACKEND:-wayland,x11}"' if line.startswith("export GDK_BACKEND=")
+        else 'if [ -n "${APPIMAGE_GTK_THEME:-}" ]; then export GTK_THEME="$APPIMAGE_GTK_THEME"; fi'
+        if line.startswith("export GTK_THEME=") else line
+        for line in lines
+    ]
+    lines.extend([
+        'export GDK_PIXBUF_MODULEDIR="$APPDIR/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders"',
+        'export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"',
+        'export FONTCONFIG_PATH="$APPDIR/etc/fonts"',
+        'export FONTCONFIG_FILE="$APPDIR/etc/fonts/fonts.conf"',
+    ])
+    hook.write_text("\n".join(lines) + "\n")
+
+
 def appimage_snapshot(source):
     """Stage only compilation inputs, never the checkout's personal assets or build output."""
     source.mkdir()
@@ -253,7 +299,7 @@ def appimage_inside_builder(work, version, arch, args, lock):
                LDAI_RUNTIME_FILE=str(runtime),
                CARGO_HOME=str(work / "cargo-home"),
                PATH=f"/tools:{os.environ['PATH']}")
-    run("cargo", "build", "--release", "--locked", "--offline",
+    run("cargo", "build", "--release", "--locked", "--offline", "--jobs", "2",
         "--target-dir", work / "cargo", env=env)
     appdir = work / "AppDir"
     install_metadata(appdir / "usr")
@@ -262,16 +308,8 @@ def appimage_inside_builder(work, version, arch, args, lock):
         "--icon-file", ROOT / "packaging" / f"{APP_ID}.svg", "--plugin", "gtk",
         cwd=work, env=env)
     bundle_adwaita_icons(appdir)
-    # Upstream's GTK hook forces X11. Keep explicit user overrides and GTK4 Wayland.
-    hook = appdir / "apprun-hooks/linuxdeploy-plugin-gtk.sh"
-    lines = hook.read_text().splitlines()
-    lines = ['export GDK_BACKEND="${GDK_BACKEND:-wayland,x11}"'
-             if line.startswith("export GDK_BACKEND=") else line for line in lines]
-    lines.extend([
-        'export GDK_PIXBUF_MODULEDIR="$APPDIR/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders"',
-        'export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"',
-    ])
-    hook.write_text("\n".join(lines) + "\n")
+    bundle_fontconfig(appdir)
+    configure_gtk_hook(appdir)
     sanitize_loader_cache(appdir)
     drop_generated_graphics_loaders(appdir)
     complete_appdir_libraries(appdir, deploy, env, lock)
@@ -318,7 +356,7 @@ def flatpak(work, version, arch, args):
     config = config.replace(str(vendor), "vendor")
     (source / ".cargo/config.toml").write_text(config)
     commands = [
-        "cargo build --release --locked --offline",
+        "cargo build --release --locked --offline --jobs 2",
         "install -Dm755 target/release/chromiator /app/bin/chromiator",
         f"install -Dm644 packaging/{APP_ID}.desktop /app/share/applications/{APP_ID}.desktop",
         f"install -Dm644 packaging/{APP_ID}.svg /app/share/icons/hicolor/scalable/apps/{APP_ID}.svg",

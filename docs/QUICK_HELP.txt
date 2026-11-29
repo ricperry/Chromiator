@@ -1,8 +1,12 @@
-Open an image, browse a project, or try the Spectrum Example. Each color site maps an independent Source color to a Target replacement.
+Open an image or editable project with the same Open command, or try the Spectrum Example. The header names the image or project and shows whether its project is saved. Save creates or updates a separate editable .chromiator project; the original image stays unchanged. Each color site maps an independent Source color to a Target replacement.
 
 Click artwork to add a site. Expand a site to edit its Source, Target, Influence, sample position, footprint, or lock. Source edits leave Target unchanged. The arrow between swatches explicitly copies Source to Target.
 
+Palette behavior shows whether the current recipe uses exact Targets or intermediate colors. Use exact Target colors turns off blending and all Hue steps in one undoable edit while keeping Smoothing. You can also set Transition width to 0% and Hue to 0°. Smoothing changes which site wins, but hard mapping still copies a Target color. Blending creates intermediate colors; Hue rotates colors after mapping. With no sites, source colors pass through, with Smoothing and Hue still applied. Alpha is preserved by mapping; Smoothing can soften alpha, and display/export quantization rounds channel values. Scaled views can mix neighboring pixels at edges; use 100% or a full-resolution export to check Target RGB.
+
 Settings contains Color mapping and Color sites. Matching chooses color distance; Smoothing softens input structure; Transition width blends competitive regions. Use the tooltips for details.
+
+Fit shows the whole image. 100% shows one source pixel per physical output pixel; large images prepare a full-resolution view in the background. Use +/− or Ctrl+wheel to zoom, 0 to fit, 1 for actual pixels, and middle-button drag or Ctrl+arrow keys to pan. These controls change only the view.
 
 Result shows processed artwork, Source shows the original, and Split compares them. Use F6 to move between editing regions, and Tab to reach controls within a region.
 

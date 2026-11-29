@@ -239,11 +239,32 @@ pub fn auto_initialize(_proxy: &PixelImage, source: &PixelImage) -> VoronoiState
 
 /// Initializes automatic sites without constructing an unused preview proxy.
 pub fn auto_initialize_from_source(source: &PixelImage) -> VoronoiState {
+    let token = crate::scheduler::LatestGeneration::default().begin_token();
+    auto_initialize_cancellable(source, &token, |_| {}).expect("fixed generation")
+}
+
+/// Both full-source passes check the owning file job every 1024 pixels. Partial palettes
+/// never escape; progress is also checked at bounded clustering/density phase boundaries.
+pub fn auto_initialize_cancellable(
+    source: &PixelImage,
+    token: &crate::scheduler::JobToken,
+    mut progress: impl FnMut(f64),
+) -> Option<VoronoiState> {
+    if !token.is_current() {
+        return None;
+    }
+
     // Accumulate the full-resolution image directly into fixed-volume OKLab voxels. The
     // 40³ grid uses 0.025 units per axis over canonical sRGB OKLab bounds; unlike coarse
     // linear-RGB bins, every cell represents the same perceptual volume.
     let mut accum = vec![VoxelAccum::default(); OKLAB_GRID_CELLS];
     for (index, pixel) in source.pixels.iter().enumerate() {
+        if index % 1024 == 0 {
+            progress(0.0 + 0.40 * index as f64 / source.pixels.len().max(1) as f64);
+            if !token.is_current() {
+                return None;
+            }
+        }
         if pixel[3] <= 0.0 {
             continue;
         }
@@ -278,13 +299,19 @@ pub fn auto_initialize_from_source(source: &PixelImage) -> VoronoiState {
     }
     let mut state = VoronoiState::default();
     if candidates.is_empty() {
-        return state;
+        return Some(state);
     }
 
     // Select a real source pixel nearest each occupied voxel's weighted OKLab center. This
     // second bounded full-source pass replaces the former local 3×3 exact-color tie-break and
     // keeps a one-pixel outlier from representing a much denser voxel.
     for (index, pixel) in source.pixels.iter().enumerate() {
+        if index % 1024 == 0 {
+            progress(0.40 + 0.40 * index as f64 / source.pixels.len().max(1) as f64);
+            if !token.is_current() {
+                return None;
+            }
+        }
         if pixel[3] <= 0.0 {
             continue;
         }
@@ -348,7 +375,11 @@ pub fn auto_initialize_from_source(source: &PixelImage) -> VoronoiState {
 
     let mut assignments = vec![0usize; candidates.len()];
     let mut cluster_support = vec![0.0_f64; centers.len()];
+    progress(0.80);
     for _ in 0..12 {
+        if !token.is_current() {
+            return None;
+        }
         cluster_support.fill(0.0);
         let mut sums = vec![[0.0_f64; 3]; centers.len()];
         for (candidate_index, candidate) in candidates.iter().enumerate() {
@@ -426,8 +457,12 @@ pub fn auto_initialize_from_source(source: &PixelImage) -> VoronoiState {
         })
         .map(|(index, _)| index)
     else {
-        return state;
+        return Some(state);
     };
+    progress(0.90);
+    if !token.is_current() {
+        return None;
+    }
     let density_modes = density_mode_candidates(
         &accum,
         &voxel_labs,
@@ -484,7 +519,8 @@ pub fn auto_initialize_from_source(source: &PixelImage) -> VoronoiState {
             size: SampleSize::Point,
         });
     }
-    state
+    progress(1.0);
+    token.is_current().then_some(state)
 }
 
 fn nearest_center(lab: [f64; 3], centers: &[[f64; 3]]) -> usize {

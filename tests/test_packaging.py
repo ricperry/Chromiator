@@ -96,6 +96,40 @@ class RuntimeInputTests(unittest.TestCase):
                 "Adwaita icon theme license",
             )
 
+    def test_fontconfig_uses_matching_config_and_resolves_builder_links(self):
+        with tempfile.TemporaryDirectory() as location:
+            root = Path(location)
+            source = root / "fonts"
+            (source / "conf.d").mkdir(parents=True)
+            (source / "fonts.conf").write_text('<fontconfig><include>conf.d</include></fontconfig>')
+            available = root / "builder-font-rule.conf"
+            available.write_text('<fontconfig><alias><family>sans</family></alias></fontconfig>')
+            (source / "conf.d/10-rule.conf").symlink_to(available)
+            copyright_file = root / "copyright"
+            copyright_file.write_text("Fontconfig license")
+            appdir = root / "AppDir"
+            build.bundle_fontconfig(appdir, source, copyright_file)
+            rule = appdir / "etc/fonts/conf.d/10-rule.conf"
+            self.assertFalse(rule.is_symlink())
+            self.assertEqual(rule.read_text(), available.read_text())
+            self.assertEqual((appdir / "usr/share/licenses/chromiator/fontconfig.copyright").read_text(), "Fontconfig license")
+
+    def test_gtk_hook_follows_desktop_and_preserves_explicit_theme_overrides(self):
+        with tempfile.TemporaryDirectory() as location:
+            root = Path(location)
+            hook = root / "apprun-hooks/linuxdeploy-plugin-gtk.sh"
+            hook.parent.mkdir()
+            hook.write_text('COLOR_SCHEME=old\nAPPIMAGE_GTK_THEME="${APPIMAGE_GTK_THEME:-Adwaita:light}"\nexport GTK_THEME="$APPIMAGE_GTK_THEME"\nexport GDK_BACKEND="x11"\n')
+            build.configure_gtk_hook(root)
+            build.configure_gtk_hook(root)
+            self.assertEqual(hook.read_text().count("export LD_LIBRARY_PATH="), 1)
+            for extra, expected in [({}, "unset"), ({"GTK_THEME": "UserTheme"}, "UserTheme"), ({"APPIMAGE_GTK_THEME": "Adwaita:dark"}, "Adwaita:dark")]:
+                env = {"PATH": "/usr/bin:/bin", "APPDIR": str(root), **extra}
+                result = build.subprocess.check_output(["/bin/sh", "-c", '. "$1"; printf "%s" "${GTK_THEME-unset}"', "sh", str(hook)], env=env, text=True)
+                self.assertEqual(result, expected)
+            self.assertNotIn("COLOR_SCHEME=", hook.read_text())
+            self.assertIn('FONTCONFIG_FILE="$APPDIR/etc/fonts/fonts.conf"', hook.read_text())
+
     def test_runtime_missing_hash_and_architecture_fail_closed(self):
         with tempfile.TemporaryDirectory() as location:
             runtime = Path(location) / "runtime-x86_64"
@@ -167,6 +201,7 @@ class RuntimeInputTests(unittest.TestCase):
                   mock.patch.object(build.shutil, "copy2"),
                   mock.patch.object(build, "install_metadata"),
                   mock.patch.object(build, "bundle_adwaita_icons"),
+                  mock.patch.object(build, "bundle_fontconfig"),
                   mock.patch.object(build, "sanitize_loader_cache"),
                   mock.patch.object(build, "drop_generated_graphics_loaders"),
                   mock.patch.object(build, "complete_appdir_libraries"),
@@ -187,6 +222,7 @@ class RuntimeInputTests(unittest.TestCase):
             hook_contents = hook.read_text()
             self.assertIn('export GDK_PIXBUF_MODULEDIR="$APPDIR/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders"',
                           hook_contents)
+            self.assertIn('export FONTCONFIG_FILE="$APPDIR/etc/fonts/fonts.conf"', hook_contents)
             self.assertIn('export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"',
                           hook_contents)
 

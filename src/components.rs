@@ -12,6 +12,10 @@ mod imp {
         #[template_child]
         pub header: gtk::TemplateChild<gtk::HeaderBar>,
         #[template_child]
+        pub document_title: gtk::TemplateChild<gtk::Label>,
+        #[template_child]
+        pub document_subtitle: gtk::TemplateChild<gtk::Label>,
+        #[template_child]
         pub page_stack: gtk::TemplateChild<gtk::Stack>,
         #[template_child]
         pub workspace_split: gtk::TemplateChild<gtk::Paned>,
@@ -109,6 +113,8 @@ impl ChromiatorMainShell {
     pub fn header(&self) -> gtk::HeaderBar {
         self.imp().header.get()
     }
+    pub fn document_title(&self) -> gtk::Label { self.imp().document_title.get() }
+    pub fn document_subtitle(&self) -> gtk::Label { self.imp().document_subtitle.get() }
     pub fn page_stack(&self) -> gtk::Stack {
         self.imp().page_stack.get()
     }

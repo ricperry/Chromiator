@@ -1,6 +1,19 @@
 # Building distribution bundles
 
-## Current 0.3.0 checkpoint (2026-10-07)
+## Current 0.3.1 release preparation (2026-11-28)
+
+Version 0.3.1 includes the stabilization and About improvements described in
+[the release notes](RELEASE_0.3.1.md). Release packages are built from the exact
+release commit, with refreshed license notices and the pinned AppImage runtime.
+The release assets include source and notice archives, `build-info.json`, and
+`SHA256SUMS`; those files identify the actual package bytes and verification.
+Only maintained native source/build/test inputs and the bundled public Spectrum
+example enter the source archive. Archived browser prototypes, loose artwork,
+Krita files, local repros and validation profiles are excluded.
+
+The 0.3.0 package hashes below remain historical; they do not identify 0.3.1.
+
+## Historical 0.3.0 checkpoint (2026-10-07)
 
 The 0.3.0 pre-alpha x86_64 AppImage and Flatpak builds and their bounded package
 checks are complete. The user accepted the current implemented application
@@ -57,6 +70,23 @@ the paths to versioned .AppImage/.flatpak bundles and SHA256SUMS. Failed builds
 remain available for diagnosis and never overwrite previous artifacts.
 Use `--check` to check executable availability and pinned tool hashes without
 building. It does not certify the build image or package runtime.
+
+## Pending-source tool recovery (2026-11-28)
+
+The historical mutable `continuous` linuxdeploy asset pinned to `36a2d7…`
+is no longer available from upstream and was absent from retained local tool/
+builder caches. The current `continuous` asset has different bytes despite the
+same advertised source commit; it was downloaded for diagnosis and not executed.
+The authorized refresh uses official **1-alpha-20251107-1**, source commit
+`cc7b86472c3caa3fd729b9dc502fd2aa78394257`, release ID **260747932**, asset ID
+**313839329**, size **19,421,688 bytes**, SHA-256
+`c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d`.
+The [versioned upstream asset](https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage)
+is verified against GitHub's reported digest and the local bytes. Upstream does
+not mark that release immutable, so the asset identity and SHA are the build pin.
+The GTK plugin and type-2 output runtime retain their original exact pins. ABI
+and runtime audits still apply to every rebuilt package; this tool refresh alone
+is not packaged-app acceptance.
 
 ## AppImage prerequisites
 
@@ -336,3 +366,26 @@ directory with `sha256sum -c SHA256SUMS`. Build success is not release acceptanc
 
 The packaging icon is original project artwork. AppStream metadata is CC0-1.0;
 the application and original icon use the project's GPL-3.0-or-later license.
+
+
+### Current pending-source GNOME qualification (2026-11-28)
+
+The stabilization follow-up builds current compilation inputs into both formats,
+with local-only artifact checksums and 119-ELF AppDir/extracted-AppImage ABI audits.
+See `STABILIZATION_2026-11-28.md` for exact artifacts, host-file save/export,
+Flatpak document grants, cold reopen, themes, alpha and scope limits.
+
+The GTK AppImage hook retains explicit `GTK_THEME` and `APPIMAGE_GTK_THEME`
+overrides and otherwise lets the shared desktop bridge follow live light/dark
+changes. It no longer forces a launch-time theme. The package also includes the
+pinned builder's Fontconfig configuration and copyright; configuration links are
+dereferenced and `FONTCONFIG_FILE/PATH` point into AppDir. This prevents active
+configuration from falling through to a newer host dialect. Debian Fontconfig
+2.15 still scans its compiled host `conf.avail` template catalog and can warn on
+Fedora's newer unused templates. These warnings remain visible; the actual used
+rules and inspected rendering are separate from that catalog scan.
+
+Package builds use two Cargo jobs. The final font/theme-only repack reused the
+verified Rust binary under the same pinned Debian builder, capped at two CPUs,
+3 GiB RAM and no swap, then repeated both ABI audits. No publication, signing or
+system-wide installation is part of these checks.

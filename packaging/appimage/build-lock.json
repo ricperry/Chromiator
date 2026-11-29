@@ -6,8 +6,8 @@
   "rust_version": "1.97.1",
   "rust_url": "https://static.rust-lang.org/dist/rust-1.97.1-x86_64-unknown-linux-gnu.tar.xz",
   "rust_sha256": "88f28fa9af20594179f85d6df67078dfd6fa93e2f6da5e1e9b0ac4997988ca4f",
-  "linuxdeploy_commit": "07333c6e942c7d71782b66be924c5d867f9dfdfc",
-  "linuxdeploy_sha256": "36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62",
+  "linuxdeploy_commit": "cc7b86472c3caa3fd729b9dc502fd2aa78394257",
+  "linuxdeploy_sha256": "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d",
   "gtk_plugin_commit": "7a3fbc31a9e5075073ff8790f26effbac5f84453",
   "gtk_plugin_sha256": "b0f4cbc684a0103a9651f0955b635eaea0096b3a66c0f5a2c2aa337960375171",
   "runtime_release": "20251108",
@@ -31,5 +31,10 @@
     "libvulkan.so.1",
     "libgbm.so.1",
     "libdrm.so.2"
-  ]
+  ],
+  "linuxdeploy_release": "1-alpha-20251107-1",
+  "linuxdeploy_release_id": 260747932,
+  "linuxdeploy_asset_id": 313839329,
+  "linuxdeploy_size": 19421688,
+  "linuxdeploy_url": "https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage"
 }

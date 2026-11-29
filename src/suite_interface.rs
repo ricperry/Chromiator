@@ -8,7 +8,6 @@ pub(super) fn main_menu() -> gio::Menu {
             "File",
             vec![
                 ("Open…", "open"),
-                ("Open Project…", "open-project"),
                 ("Save", "save"),
                 ("Save As…", "save-as"),
                 ("Select Preset…", "select-preset"),
@@ -109,10 +108,15 @@ pub(super) fn install(app: &gtk::Application, ui: &Rc<Ui>) {
                             .program_name("Chromiator")
                             .logo_icon_name("io.github.chromiator.Chromiator")
                             .version(env!("CARGO_PKG_VERSION"))
-                            .comments(
+                            .comments(concat!(
                                 "Artist-directed perceptual color-space partitioning and remapping",
-                            )
+                                "\n\nSource code: GNU GPL version 3 or later (",
+                                env!("CARGO_PKG_LICENSE"),
+                                ").\nThird-party components retain their respective licenses.",
+                            ))
                             .license_type(gtk::License::Gpl30)
+                            .website(env!("CARGO_PKG_REPOSITORY"))
+                            .website_label(env!("CARGO_PKG_REPOSITORY"))
                             .transient_for(&ui.window)
                             .modal(true)
                             .hide_on_close(true)

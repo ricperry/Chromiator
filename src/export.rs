@@ -16,6 +16,58 @@ pub enum ExportFormat {
 }
 
 impl ExportFormat {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Png8 => "PNG 8-bit",
+            Self::Png16 => "PNG 16-bit",
+            Self::OpenExr32Float => "OpenEXR 32-bit float",
+        }
+    }
+
+    pub fn ensure_extension(self, path: std::path::PathBuf) -> std::path::PathBuf {
+        if path.extension().is_none() {
+            path.with_extension(self.extension())
+        } else {
+            path
+        }
+    }
+
+    pub fn defaults(self) -> crate::document::ExportDefaults {
+        let (format, depth) = match self {
+            Self::Png8 => ("PNG", "8-bit integer per channel"),
+            Self::Png16 => ("PNG", "16-bit integer per channel"),
+            Self::OpenExr32Float => ("OpenEXR", "32-bit float per channel"),
+        };
+        crate::document::ExportDefaults {
+            format: format.into(),
+            depth: depth.into(),
+        }
+    }
+
+    pub fn from_defaults(defaults: &crate::document::ExportDefaults) -> Self {
+        match (defaults.format.as_str(), defaults.depth.as_str()) {
+            ("PNG", "8-bit integer per channel") => Self::Png8,
+            ("OpenEXR", "32-bit float per channel") => Self::OpenExr32Float,
+            _ => Self::Png16,
+        }
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Png8 | Self::Png16 => "png",
+            Self::OpenExr32Float => "exr",
+        }
+    }
+
+    pub fn suggested_name(self, source_name: &str) -> String {
+        let stem = Path::new(source_name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Chromiator");
+        format!("{stem}-result.{}", self.extension())
+    }
+
     pub fn description(self) -> &'static str {
         match self {
             Self::Png8 => "PNG — 8-bit integer per channel, encoded sRGB",

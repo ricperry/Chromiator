@@ -12,5 +12,10 @@
   <launchable type="desktop-id">io.github.chromiator.Chromiator.desktop</launchable>
   <url type="homepage">https://github.com/ricperry/Chromiator</url>
   <url type="bugtracker">https://github.com/ricperry/Chromiator/issues</url>
+  <releases>
+    <release version="0.3.1" date="2026-11-28" type="development">
+      <description><p>Improved save-state feedback, palette cancellation, pixel inspection, desktop file delivery, repeat export and About information.</p></description>
+    </release>
+  </releases>
   <content_rating type="oars-1.1"/>
 </component>

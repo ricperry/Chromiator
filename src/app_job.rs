@@ -6,7 +6,7 @@ use crate::document::{Document, PixelImage};
 use crate::preset::Preset;
 use crate::processing::{Coverage, DisplayBuffer};
 
-/// Fully decoded document and its presentation buffers admitted by an open job.
+/// Fully decoded document, its opened file path (image or project), and presentation buffers.
 pub type PreparedDocument = (
     Document,
     Option<PathBuf>,
@@ -30,7 +30,7 @@ pub enum Work {
     Open(u64, DocumentKind, Box<OpenResult>),
     PresetLoaded(u64, Box<PresetLoadResult>),
     Save(u64, Result<PathBuf, String>),
-    Export(u64, Result<PathBuf, String>),
+    Export(u64, crate::export::ExportFormat, Result<PathBuf, String>),
 }
 
 /// Source of the active document, used for status and error presentation.

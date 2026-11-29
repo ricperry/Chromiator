@@ -48,6 +48,7 @@ mod site_editor;
 mod suite_interface;
 mod transition_controls;
 mod ui_audit;
+mod viewport;
 mod welcome;
 
 use presentation::{
@@ -362,7 +363,6 @@ fn visible_voronoi_matching_at(index: u32) -> VoronoiMatching {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Replacement {
-    OpenImage,
     OpenImageOrProject,
     OpenProject,
     Example,
@@ -371,11 +371,16 @@ enum Replacement {
 struct State {
     session: DocumentSession,
     result: Option<PixelImage>,
+    detail_result: Option<PixelImage>,
+    detail_source_pixbuf: Option<Pixbuf>,
+    detail_result_pixbuf: Option<Pixbuf>,
+    viewport: chromiator::canvas::Viewport,
     preview_source: Option<PixelImage>,
     coverage: Coverage,
     source_pixbuf: Option<Pixbuf>,
     result_pixbuf: Option<Pixbuf>,
     project_path: Option<PathBuf>,
+    source_path: Option<PathBuf>,
     document_kind: DocumentKind,
     pending_replacement: Option<Replacement>,
     picker_visible: bool,
@@ -404,11 +409,16 @@ impl State {
         Self {
             session: DocumentSession::default(),
             result: None,
+            detail_result: None,
+            detail_source_pixbuf: None,
+            detail_result_pixbuf: None,
+            viewport: chromiator::canvas::Viewport::default(),
             preview_source: None,
             coverage: Coverage::default(),
             source_pixbuf: None,
             result_pixbuf: None,
             project_path: None,
+            source_path: None,
             document_kind: DocumentKind::Welcome,
             pending_replacement: None,
             picker_visible: false,
@@ -440,6 +450,9 @@ struct Ui {
     stack: gtk::Stack,
     canvas: gtk::DrawingArea,
     status: gtk::Label,
+    document_title: gtk::Label,
+    document_subtitle: gtk::Label,
+    palette_summary: gtk::Label,
     pipeline_status: gtk::Label,
     progress: gtk::ProgressBar,
     cancel: gtk::Button,
@@ -465,6 +478,7 @@ struct Ui {
     about_dialog: RefCell<Option<gtk::AboutDialog>>,
     voronoi_matching: gtk::DropDown,
     smoothing: gtk::SpinButton,
+    mapping_panel: gtk::Expander,
     voronoi_panel: gtk::Expander,
     groups: gtk::ListBox,
     source_mode: gtk::ToggleButton,
@@ -513,6 +527,7 @@ struct InspectorControls {
     hue: gtk::Adjustment,
     voronoi_matching: gtk::DropDown,
     smoothing: gtk::SpinButton,
+    mapping_panel: gtk::Expander,
     voronoi_panel: gtk::Expander,
     groups: gtk::ListBox,
 }
@@ -653,6 +668,7 @@ fn build(app: &gtk::Application, cli: Cli) {
         hue,
         voronoi_matching,
         smoothing,
+        mapping_panel,
         voronoi_panel,
         groups,
     } = inspector(&smoothing);
@@ -758,6 +774,13 @@ fn build(app: &gtk::Application, cli: Cli) {
         stack,
         canvas: canvas.clone(),
         status,
+        document_title: shell.document_title(),
+        document_subtitle: shell.document_subtitle(),
+        palette_summary: gtk::Label::builder()
+            .xalign(0.0)
+            .wrap(true)
+            .css_classes(["caption", "dim-label"])
+            .build(),
         pipeline_status,
         progress,
         cancel,
@@ -783,6 +806,7 @@ fn build(app: &gtk::Application, cli: Cli) {
         about_dialog: RefCell::new(None),
         voronoi_matching,
         smoothing,
+        mapping_panel,
         voronoi_panel,
         groups,
         source_mode: source_mode.clone(),
@@ -829,11 +853,18 @@ fn build(app: &gtk::Application, cli: Cli) {
     recipe_controls(&ui, state.clone());
     preset_controls(&ui, state.clone());
     group_selection(&ui, state.clone());
+    viewport::viewport_controls(&ui, state.clone());
     canvas_sampling(&ui, state.clone());
     replacement_handler(&open, Replacement::OpenImageOrProject, &ui, state.clone());
-    replacement_handler(&empty_button, Replacement::OpenImage, &ui, state.clone());
+    replacement_handler(
+        &empty_button,
+        Replacement::OpenImageOrProject,
+        &ui,
+        state.clone(),
+    );
     replacement_handler(&empty_project, Replacement::OpenProject, &ui, state.clone());
     replacement_handler(&empty_example, Replacement::Example, &ui, state.clone());
+    empty_project.set_visible(false);
     welcome::connect(&ui, &state);
     save_handler(&save, &ui, state.clone(), false);
     save_handler(&save_as, &ui, state.clone(), true);
@@ -908,7 +939,7 @@ fn build(app: &gtk::Application, cli: Cli) {
                 project::open(&path)
                     .map(|document| (document, Some(path.clone()), DocumentKind::Project))
             } else {
-                open_raster_job(&path, &token, &sender).map(|(bytes, decoded)| {
+                open_raster_job(&path, &token, &sender).and_then(|(bytes, decoded)| {
                     let mut document = Document {
                         source_name: path
                             .file_name()
@@ -922,8 +953,8 @@ fn build(app: &gtk::Application, cli: Cli) {
                         export_defaults: ExportDefaults::default(),
                         dirty: false,
                     };
-                    initialize_voronoi(&mut document);
-                    (document, None, DocumentKind::Image)
+                    initialize_voronoi(&mut document, &token, &sender)?;
+                    Ok((document, Some(path.clone()), DocumentKind::Image))
                 })
             }
             .and_then(|(mut document, project_path, document_kind)| {
@@ -1035,17 +1066,26 @@ fn open_raster_job(
     Ok((bytes, decoded))
 }
 
-fn initialize_voronoi(document: &mut Document) {
-    document.recipe.voronoi = chromiator::voronoi::auto_initialize_from_source(&document.source);
+fn initialize_voronoi(
+    document: &mut Document,
+    token: &JobToken,
+    sender: &Sender<Work>,
+) -> anyhow::Result<()> {
+    document.recipe.voronoi =
+        chromiator::voronoi::auto_initialize_cancellable(&document.source, token, |fraction| {
+            let _ = sender.send(Work::Progress(
+                token.generation(),
+                0.46 + 0.04 * fraction,
+                "Choosing initial color sites…",
+            ));
+        })
+        .ok_or_else(|| anyhow::anyhow!("open cancelled"))?;
+    Ok(())
 }
 
 fn embedded_example_pixbuf(bytes: &[u8]) -> Option<Pixbuf> {
     let decoded = raster::decode(bytes, None).ok()?;
     Some(pixbuf(to_display_rgba8(&decoded.pixels)))
-}
-
-fn embedded_example_document() -> anyhow::Result<Document> {
-    example::spectrum_document()
 }
 
 fn begin_job(
@@ -1181,46 +1221,7 @@ fn install_workspace_accessibility(ui: &Rc<Ui>) {
         if !ui.canvas.is_mapped() {
             return glib::Propagation::Proceed;
         }
-        let focus = gtk::prelude::GtkWindowExt::focus(&ui.window);
-        let current = focus.as_ref().map_or(0, |widget| {
-            if widget == ui.groups.upcast_ref::<gtk::Widget>() || widget.is_ancestor(&ui.groups) {
-                2
-            } else if widget.is_ancestor(&ui.inspector_scroll) {
-                1
-            } else {
-                0
-            }
-        });
-        let next = if !ui.inspector_scroll.is_visible() {
-            0
-        } else if modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK) {
-            (current + 2) % 3
-        } else {
-            (current + 1) % 3
-        };
-        match next {
-            1 => {
-                let mut parent = ui.voronoi_matching.parent();
-                while let Some(widget) = parent {
-                    if let Some(expander) = widget.downcast_ref::<gtk::Expander>() {
-                        expander.set_expanded(true);
-                    }
-                    parent = widget.parent();
-                }
-                ui.voronoi_matching.grab_focus();
-            }
-            2 => {
-                ui.voronoi_panel.set_expanded(true);
-                if let Some(row) = ui.groups.selected_row() {
-                    row.grab_focus();
-                } else {
-                    ui.groups.child_focus(gtk::DirectionType::TabForward);
-                }
-            }
-            _ => {
-                ui.canvas.grab_focus();
-            }
-        }
+        focus_editing_region(&ui, modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK));
         glib::Propagation::Stop
     });
     ui.window.add_controller(keys);
@@ -1235,6 +1236,44 @@ fn install_creative_focus_style() {
     gtk::IconTheme::for_display(&display)
         .add_resource_path("/io/github/chromiator/Chromiator/icons");
     gtk::Window::set_default_icon_name("io.github.chromiator.Chromiator");
+}
+
+fn focus_editing_region(ui: &Ui, backwards: bool) {
+    let focus = gtk::prelude::GtkWindowExt::focus(&ui.window);
+    let current = focus.as_ref().map_or(0, |widget| {
+        if widget == ui.groups.upcast_ref::<gtk::Widget>() || widget.is_ancestor(&ui.groups) {
+            2
+        } else if widget.is_ancestor(&ui.inspector_scroll) {
+            1
+        } else {
+            0
+        }
+    });
+    let next = if !ui.inspector_scroll.is_visible() {
+        0
+    } else if backwards {
+        (current + 2) % 3
+    } else {
+        (current + 1) % 3
+    };
+    match next {
+        1 => {
+            // GtkExpander unparents collapsed content, so ancestry cannot find it.
+            ui.mapping_panel.set_expanded(true);
+            ui.voronoi_matching.grab_focus();
+        }
+        2 => {
+            ui.voronoi_panel.set_expanded(true);
+            if let Some(row) = ui.groups.selected_row() {
+                row.grab_focus();
+            } else {
+                ui.groups.child_focus(gtk::DirectionType::TabForward);
+            }
+        }
+        _ => {
+            ui.canvas.grab_focus();
+        }
+    }
 }
 
 fn sync_contextual_chrome(ui: &Ui, state: &Rc<RefCell<State>>) {
@@ -1381,7 +1420,8 @@ fn inspector(smoothing: &gtk::SpinButton) -> InspectorControls {
         "Gaussian blur sigma measured in original source-image pixels; zero disables smoothing. Above 10 uses a fast Gaussian approximation.",
         smoothing,
     ));
-    root.append(&compact_section("Color mapping", &mapping_group, false));
+    let mapping_panel = compact_section("Color mapping", &mapping_group, false);
+    root.append(&mapping_panel);
     let transitions = transition_controls::TransitionControls::new(&mapping_group);
 
     let groups = gtk::ListBox::new();
@@ -1403,6 +1443,7 @@ fn inspector(smoothing: &gtk::SpinButton) -> InspectorControls {
         root,
         hue: gtk::Adjustment::new(0.0, -180.0, 180.0, 0.1, 1.0, 0.0),
         voronoi_matching: matching,
+        mapping_panel,
         smoothing: smoothing.clone(),
         voronoi_panel,
         groups,
@@ -1489,6 +1530,31 @@ fn sync_document_history_ui(ui: &Ui, state: &Rc<RefCell<State>>) {
     let can_redo = available && state.session.can_redo();
     ui.undo.set_sensitive(can_undo);
     ui.redo.set_sensitive(can_redo);
+    if let Some(document) = state.session.document() {
+        let presentation = chromiator::workflow::document_presentation(
+            &document.source_name,
+            state.source_path.as_deref(),
+            state.project_path.as_deref(),
+            state.document_kind == DocumentKind::Example,
+            state.session.is_dirty(),
+        );
+        ui.document_title.set_label(&presentation.title);
+        ui.document_subtitle.set_label(&presentation.subtitle);
+        ui.document_title
+            .set_tooltip_text(Some(&presentation.details));
+        ui.document_subtitle
+            .set_tooltip_text(Some(&presentation.details));
+        ui.window
+            .set_title(Some(&format!("{} — Chromiator", presentation.title)));
+        ui.save.set_sensitive(available && presentation.save_needed);
+        ui.palette_summary
+            .set_label(&chromiator::workflow::palette_description(&document.recipe));
+    } else {
+        ui.document_title.set_label("Chromiator");
+        ui.document_subtitle.set_label("Open an image or project");
+        ui.window.set_title(Some("Chromiator"));
+        ui.save.set_sensitive(false);
+    }
     if let Some(app) = ui.window.application() {
         if let Some(action) = app
             .lookup_action("creative-undo")
@@ -1559,14 +1625,20 @@ fn apply_session_change(
         return false;
     }
     {
-        let current = state.borrow_mut();
+        let mut current = state.borrow_mut();
         if change.preview_required
             && let Some(source) = current
                 .session
                 .document()
                 .map(|document| document.source.clone())
         {
-            current.scheduler.schedule(source, change.recipe.clone());
+            current.detail_result = None;
+            current.detail_result_pixbuf = None;
+            current.scheduler.schedule_detail(
+                source,
+                change.recipe.clone(),
+                current.viewport.scale.is_some(),
+            );
         }
     }
     ui.syncing.set(true);

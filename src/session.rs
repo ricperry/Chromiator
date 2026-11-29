@@ -36,6 +36,8 @@ pub enum EditCommand {
     SetMatching(VoronoiMatching),
     SetTransitionWidth(f32),
     SetBlendSpace(BlendSpace),
+    /// Disable blending and all post-map Hue operations in one undoable edit.
+    UseExactTargets,
     SetSource {
         site_id: u64,
         color: [f32; 4],
@@ -109,6 +111,7 @@ pub struct DocumentSession {
     undo: Vec<SessionSnapshot>,
     redo: Vec<SessionSnapshot>,
     saved_recipe: Option<Recipe>,
+    saved_export_defaults: Option<crate::document::ExportDefaults>,
     active_gesture: Option<EditGesture>,
 }
 
@@ -125,6 +128,7 @@ impl DocumentSession {
             expanded: None,
         };
         self.saved_recipe = Some(document.recipe.clone());
+        self.saved_export_defaults = Some(document.export_defaults.clone());
         self.document = Some(document);
         self.undo.clear();
         self.redo.clear();
@@ -201,6 +205,24 @@ impl DocumentSession {
             .is_some_and(|document| document.dirty)
     }
 
+    /// Remember a successful export choice as project metadata. Recipe history stays intact.
+    pub fn remember_export_format(&mut self, format: crate::export::ExportFormat) {
+        if let Some(document) = self.document.as_mut() {
+            document.export_defaults = format.defaults();
+            document.dirty = self.saved_recipe.as_ref() != Some(&document.recipe)
+                || self.saved_export_defaults.as_ref() != Some(&document.export_defaults);
+        }
+    }
+
+    /// Presentation for a completed current preview, derived from the authored savepoint.
+    pub fn preview_status(&self) -> &'static str {
+        if self.is_dirty() {
+            "Unsaved changes — preview current"
+        } else {
+            "Preview current"
+        }
+    }
+
     /// Mark the current recipe saved without clearing creative undo/redo history.
     pub fn mark_saved(&mut self) {
         let Some(document) = self.document.as_mut() else {
@@ -208,6 +230,7 @@ impl DocumentSession {
         };
         document.dirty = false;
         self.saved_recipe = Some(document.recipe.clone());
+        self.saved_export_defaults = Some(document.export_defaults.clone());
         self.active_gesture = None;
     }
 
@@ -313,6 +336,14 @@ impl DocumentSession {
                 }
                 deleted
             }
+            EditCommand::UseExactTargets => {
+                recipe.voronoi.transition = crate::document::TransitionProfile::HARD;
+                for step in &mut recipe.steps {
+                    let crate::document::ComponentOperation::RotateHue { degrees } = &mut step.operation;
+                    *degrees = 0.0;
+                }
+                true
+            }
             EditCommand::ReplaceRecipe(replacement) => {
                 if recipe == replacement {
                     false
@@ -335,7 +366,10 @@ impl DocumentSession {
             }
         }
         self.record(before, &recipe, gesture);
-        let dirty = self.saved_recipe.as_ref() != Some(&recipe);
+        let dirty = self.saved_recipe.as_ref() != Some(&recipe)
+            || self.document.as_ref().is_some_and(|document| {
+                self.saved_export_defaults.as_ref() != Some(&document.export_defaults)
+            });
         let document = self.document.as_mut().ok_or(SessionError::NoDocument)?;
         document.recipe = recipe;
         document.dirty = dirty;
@@ -368,7 +402,10 @@ impl DocumentSession {
             self.redo.push(now);
             target
         };
-        let dirty = self.saved_recipe.as_ref() != Some(&target.recipe);
+        let dirty = self.saved_recipe.as_ref() != Some(&target.recipe)
+            || self.document.as_ref().is_some_and(|document| {
+                self.saved_export_defaults.as_ref() != Some(&document.export_defaults)
+            });
         let document = self.document.as_mut().ok_or(SessionError::NoDocument)?;
         document.recipe = target.recipe;
         document.dirty = dirty;

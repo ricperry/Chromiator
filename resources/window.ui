@@ -14,8 +14,8 @@
           <object class="GtkBox">
             <property name="orientation">vertical</property>
             <property name="valign">center</property>
-            <child><object class="GtkLabel"><property name="label">Chromiator</property><property name="ellipsize">end</property><property name="max-width-chars">12</property><style><class name="title"/></style></object></child>
-            <child><object class="GtkLabel"><property name="label">Voronoi color studio</property><property name="ellipsize">end</property><property name="max-width-chars">16</property><style><class name="subtitle"/><class name="dim-label"/></style></object></child>
+            <child><object class="GtkLabel" id="document_title"><property name="label">Chromiator</property><property name="ellipsize">end</property><property name="max-width-chars">28</property><style><class name="title"/></style></object></child>
+            <child><object class="GtkLabel" id="document_subtitle"><property name="label">Open an image or project</property><property name="ellipsize">end</property><property name="max-width-chars">28</property><style><class name="subtitle"/><class name="dim-label"/></style></object></child>
           </object>
         </child>
         <child type="start"><object class="GtkButton" id="open_button"><property name="icon-name">document-open-symbolic</property><property name="tooltip-text">Open image or project (Ctrl+O)</property></object></child>
@@ -54,7 +54,7 @@
                         <child><object class="GtkBox"><property name="orientation">vertical</property><property name="spacing">12</property><property name="valign">fill</property><style><class name="chromiator-startup-panel"/></style>
                           <child><object class="GtkLabel"><property name="label">About Chromiator</property><property name="xalign">0</property><style><class name="title-2"/></style></object></child>
                           <child><object class="GtkLabel"><property name="label">Chromiator is an artist-directed perceptual color-space partitioning and remapping application. It uses editable Voronoi sites in a perceptual color space to simplify, segment, recolor, and blend an image's color structure while preserving its spatial structure.</property><property name="wrap">true</property><property name="xalign">0</property><property name="max-width-chars">48</property></object></child>
-                          <child><object class="GtkButton" id="welcome_open"><property name="label">Start New Project</property><property name="tooltip-text">Choose a source image to begin a new project</property><style><class name="suggested-action"/></style></object></child>
+                          <child><object class="GtkButton" id="welcome_open"><property name="label">Open image or project…</property><property name="tooltip-text">Open source artwork or an editable Chromiator project</property><style><class name="suggested-action"/></style></object></child>
                           <child><object class="GtkButton" id="welcome_project"><property name="label">Browse Projects...</property></object></child>
                           <child><object class="GtkButton" id="welcome_example"><property name="label">Try Spectrum Example</property><style><class name="flat"/></style></object></child>
                         </object></child>

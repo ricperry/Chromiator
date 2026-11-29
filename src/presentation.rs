@@ -1074,18 +1074,25 @@ pub(super) fn canvas_draw(canvas: &gtk::DrawingArea, state: Rc<RefCell<State>>) 
         ctx.set_source_rgb(0.07, 0.07, 0.08);
         let _ = ctx.paint();
         let s = state.borrow();
-        let src = s.source_pixbuf.as_ref();
-        let out = s.result_pixbuf.as_ref();
+        let src = s.detail_source_pixbuf.as_ref().or(s.source_pixbuf.as_ref());
+        let out = s.detail_result_pixbuf.as_ref().or(s.result_pixbuf.as_ref());
+        let Some(document) = s.session.document() else {
+            return;
+        };
+        let rect = s.viewport.rect(
+            [document.source.width, document.source.height],
+            [w as f64, h as f64],
+        );
         match s.mode {
-            CompareMode::Result => draw(ctx, out.or(src), w, h),
-            CompareMode::Source => draw(ctx, src, w, h),
+            CompareMode::Result => draw(ctx, out.or(src), rect),
+            CompareMode::Source => draw(ctx, src, rect),
             CompareMode::Split => {
-                draw(ctx, out.or(src), w, h);
+                draw(ctx, out.or(src), rect);
                 let x = w as f64 * s.divider;
                 let _ = ctx.save();
                 ctx.rectangle(x, 0.0, w as f64 - x, h as f64);
                 ctx.clip();
-                draw(ctx, src, w, h);
+                draw(ctx, src, rect);
                 let _ = ctx.restore();
                 ctx.set_source_rgba(1.0, 1.0, 1.0, 0.9);
                 ctx.set_line_width(2.0);
@@ -1100,16 +1107,12 @@ pub(super) fn canvas_draw(canvas: &gtk::DrawingArea, state: Rc<RefCell<State>>) 
                 let _ = ctx.stroke();
             }
         }
-        if let (Some(pixbuf), Some(document)) = (src, s.session.document()) {
-            let scale = (w as f64 / pixbuf.width() as f64).min(h as f64 / pixbuf.height() as f64);
-            let left = (w as f64 - pixbuf.width() as f64 * scale) / 2.0;
-            let top = (h as f64 - pixbuf.height() as f64 * scale) / 2.0;
+        if let (Some(_), Some(document)) = (src, s.session.document()) {
             for (site_index, site) in document.recipe.voronoi.sites.iter().enumerate() {
                 let Some(position) = site.position else {
                     continue;
                 };
-                let x = left + position[0] * pixbuf.width() as f64 * scale;
-                let y = top + position[1] * pixbuf.height() as f64 * scale;
+                let [x, y] = rect.point(position);
                 let selected = s.session.selection().selected == Some(site.id);
                 if selected {
                     ctx.new_path();
@@ -1147,16 +1150,16 @@ pub(super) fn canvas_draw(canvas: &gtk::DrawingArea, state: Rc<RefCell<State>>) 
     });
 }
 
-fn draw(ctx: &gtk::cairo::Context, pix: Option<&Pixbuf>, w: i32, h: i32) {
+fn draw(ctx: &gtk::cairo::Context, pix: Option<&Pixbuf>, rect: chromiator::canvas::ImageRect) {
     let Some(p) = pix else { return };
-    let scale = (w as f64 / p.width() as f64).min(h as f64 / p.height() as f64);
     let _ = ctx.save();
-    ctx.translate(
-        (w as f64 - p.width() as f64 * scale) / 2.0,
-        (h as f64 - p.height() as f64 * scale) / 2.0,
+    ctx.translate(rect.left, rect.top);
+    ctx.scale(
+        rect.width / p.width() as f64,
+        rect.height / p.height() as f64,
     );
-    ctx.scale(scale, scale);
     ctx.set_source_pixbuf(p, 0.0, 0.0);
+    ctx.source().set_filter(gtk::cairo::Filter::Nearest);
     let _ = ctx.paint();
     let _ = ctx.restore();
 }
@@ -1183,6 +1186,13 @@ pub(super) fn schedule_cli_screenshot(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
     ui.window.queue_draw();
     glib::spawn_future_local(async move {
         glib::timeout_future(std::time::Duration::from_millis(750)).await;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        while state.borrow().viewport.scale.is_some()
+            && state.borrow().detail_result.is_none()
+            && std::time::Instant::now() < deadline
+        {
+            glib::timeout_future(std::time::Duration::from_millis(30)).await;
+        }
         let capture_widget: gtk::Widget = if state.borrow().picker_visible {
             ui.picker_dialog.borrow().as_ref().map_or_else(
                 || ui.window.clone().upcast(),
@@ -1213,6 +1223,10 @@ pub(super) fn schedule_cli_screenshot(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
             "screen": if current.session.document().is_some() { "document" } else { "welcome" },
             "requested_window_size": ui.cli.window_size.map(|(width, height)| serde_json::json!({"width": width, "height": height})),
             "actual_window_size": {"width": capture_widget.width(), "height": capture_widget.height()},
+            "scale_factor": ui.canvas.scale_factor(),
+            "viewport_scale": current.viewport.scale,
+            "viewport_pan": current.viewport.pan,
+            "detail_ready": current.detail_result.is_some(),
             "view": match current.mode { CompareMode::Result => "result", CompareMode::Split => "split", CompareMode::Source => "source" },
             "preprocessing": current.session.document().map(|document| &document.recipe.preprocessing),
             "voronoi": current.session.document().map(|document| &document.recipe.voronoi),

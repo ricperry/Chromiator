@@ -18,6 +18,11 @@ registering application resources, call
 shared baseline below the app's own stylesheet. Pass `None` for an application
 that needs only the shared stylesheet.
 
+Toniator and Chromiator use `choose_save_path` for project and export dialogs.
+Each application supplies its filename rule. If that rule changes the name in
+Flatpak, the dialog asks for the final filename so the desktop grants access
+to the file the artist will find in the chosen folder.
+
 Use a local path dependency to a checked-in copy for standalone source builds;
 this crate requires no registry publication and has `publish = false`. GTK4
 0.11.4 with the GTK 4.12 API baseline is shared by the consumers. GTK and its
@@ -25,7 +30,8 @@ native libraries are required only when the `gtk` feature is enabled. Color
 transfers do not clip, narrow through `f32`, or alter alpha; consumers retain
 their existing validation and clipping policy.
 
-See [PROVENANCE.md](PROVENANCE.md) for the extracted source and license. Existing
-theme behavior is preserved: GNOME preferences are read without changing desktop
-settings, and Flatpak/AppImage builds also follow the Settings portal. An initial
-portal reply never replaces a newer portal signal.
+See [PROVENANCE.md](PROVENANCE.md) for the extracted source and license.
+The bridge reads GNOME’s light or dark preference and follows live changes.
+Flatpak and AppImage builds also read the Settings portal. Returning to the
+system default releases GTK’s application override. GTK 4.20 and newer use
+the interface color scheme. Older GTK versions use the dark-theme setting.

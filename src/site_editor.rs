@@ -10,15 +10,52 @@ pub(super) fn group_selection(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
     let add = gtk::Button::with_label("+");
     add.set_halign(gtk::Align::End);
     add.set_tooltip_text(Some("Add a detached Source color"));
+    let info = gtk::Button::with_label("Palette behavior…");
+    info.set_tooltip_text(Some(
+        "Explain exact Target colors, blending, smoothing, Hue and empty palettes",
+    ));
+    info.connect_clicked({
+        let weak = Rc::downgrade(ui);
+        let state = state.clone();
+        move |_| {
+            let Some(ui) = weak.upgrade() else { return; };
+            let (description, can_use_exact) = {
+                let current = state.borrow();
+                let Some(document) = current.session.document() else { return; };
+                (chromiator::workflow::palette_description(&document.recipe), !document.recipe.voronoi.sites.is_empty())
+            };
+            let dialog = native_dialog::AlertDialog::builder().heading("Palette behavior")
+                .body(format!("{description}.\n\nHard mapping copies Target RGB. Blending creates intermediate colors; Hue changes colors after mapping. Use exact Target colors turns both off in one undoable edit and keeps Smoothing. With no sites, source colors pass through while Smoothing and Hue still apply.\n\nTransparency mixes the artwork with the canvas background, so a Target can look different even when its saved RGB is exact. Smoothing can soften alpha. Display and export round channel values to the chosen precision. Scaled views can mix neighboring pixels at edges; use 100% or a full-resolution export to check Target RGB."))
+                .build();
+            dialog.add_response("cancel", "Close");
+            if can_use_exact { dialog.add_response("exact", "Use exact Target colors"); }
+            let state = state.clone();
+            glib::spawn_future_local(async move {
+                if dialog.choose_future(Some(&ui.window)).await == "exact"
+                    && submit_session_edit(&ui, &state, EditCommand::UseExactTargets, None, "Exact Target colors — updating preview…") {
+                    sync_recipe_controls(&ui, &state);
+                    refresh_voronoi_ui(&ui, &state);
+                }
+            });
+        }
+    });
     add.reset_relation(gtk::AccessibleRelation::LabelledBy);
     add.update_property(&[
         gtk::accessible::Property::Label("Add Source color"),
-        gtk::accessible::Property::Description("Open the color picker to create a detached site. Cancel adds nothing."),
+        gtk::accessible::Property::Description(
+            "Open the color picker to create a detached site. Cancel adds nothing.",
+        ),
     ]);
     if let Some(list) = ui.voronoi_panel.child() {
         ui.voronoi_panel.set_child(None::<&gtk::Widget>);
         let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        content.append(&add);
+        ui.palette_summary.set_tooltip_text(Some("Hard RGB comes from the Target swatches. Blending and Hue change it. Transparency can mix the displayed artwork with the canvas background; Palette behavior explains the conditions."));
+        content.append(&ui.palette_summary);
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        info.set_hexpand(true);
+        actions.append(&info);
+        actions.append(&add);
+        content.append(&actions);
         content.append(&list);
         ui.voronoi_panel.set_child(Some(&content));
     }
@@ -56,7 +93,7 @@ pub(super) fn group_selection(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
 }
 
 fn schedule_voronoi(ui: &Ui, state: &Rc<RefCell<State>>, message: &str) {
-    let state = state.borrow_mut();
+    let mut state = state.borrow_mut();
     if state.jobs.is_busy() {
         ui.status
             .set_label("Finish or cancel the file operation before editing");
@@ -67,9 +104,12 @@ fn schedule_voronoi(ui: &Ui, state: &Rc<RefCell<State>>, message: &str) {
     };
     let dirty = document.dirty;
     let recipe = document.recipe.clone();
+    let source = document.source.clone();
+    state.detail_result = None;
+    state.detail_result_pixbuf = None;
     state
         .scheduler
-        .schedule(document.source.clone(), recipe);
+        .schedule_detail(source, recipe, state.viewport.scale.is_some());
     drop(state);
     ui.save.set_sensitive(dirty);
     ui.status.set_label(message);
@@ -92,7 +132,7 @@ fn visible_canvas_sample(
     let image = if source_visible {
         &state.session.document()?.source
     } else {
-        state.result.as_ref()?
+        state.detail_result.as_ref().or(state.result.as_ref())?
     };
     let color = chromiator::voronoi::sample_color(image, position, SampleSize::Point)?;
     Some((color, source_visible.then_some(position)))
@@ -350,7 +390,13 @@ pub(super) fn refresh_voronoi_ui(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
         ))]);
         let match_target = arrow.clone();
         match_target.set_sensitive(
-            !site.locked && site.target_color != [site.source_color[0], site.source_color[1], site.source_color[2]],
+            !site.locked
+                && site.target_color
+                    != [
+                        site.source_color[0],
+                        site.source_color[1],
+                        site.source_color[2],
+                    ],
         );
         match_target.set_tooltip_text(Some("Match target to source"));
         match_target.update_property(&[gtk::accessible::Property::Label(&format!(
@@ -443,7 +489,13 @@ pub(super) fn refresh_voronoi_ui(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
                     let current = state.borrow();
                     current.session.document()
                         .and_then(|document| document.recipe.voronoi.site(site_id))
-                        .map(|site| [site.source_color[0], site.source_color[1], site.source_color[2]])
+                        .map(|site| {
+                            [
+                                site.source_color[0],
+                                site.source_color[1],
+                                site.source_color[2],
+                            ]
+                        })
                 };
                 let Some(color) = color else { return; };
                 if submit_session_edit(
@@ -654,14 +706,19 @@ pub(super) fn canvas_sampling(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
         let sampling = sampling.expect("sampling was checked above");
         let (command, previous_mode) = {
             let mut current = state_click.borrow_mut();
-            let Some((color, attachment)) = visible_canvas_sample(
-                &current, position, x, ui_click.canvas.width(),
-            ) else {
-                ui_click.status.set_label("No visible image color could be sampled there");
+            let Some((color, attachment)) =
+                visible_canvas_sample(&current, position, x, ui_click.canvas.width())
+            else {
+                ui_click
+                    .status
+                    .set_label("No visible image color could be sampled there");
                 return;
             };
             let command = match sampling {
-                SamplingState::AddColor => EditCommand::AddSiteColor { color, position: attachment },
+                SamplingState::AddColor => EditCommand::AddSiteColor {
+                    color,
+                    position: attachment,
+                },
                 SamplingState::AddSample => {
                     let Some(site_id) = current.session.selection().selected else {
                         return;
@@ -669,7 +726,11 @@ pub(super) fn canvas_sampling(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
                     if attachment.is_some() {
                         EditCommand::Reattach { site_id, position }
                     } else {
-                        EditCommand::SetSource { site_id, color, position: None }
+                        EditCommand::SetSource {
+                            site_id,
+                            color,
+                            position: None,
+                        }
                     }
                 }
             };
@@ -683,7 +744,9 @@ pub(super) fn canvas_sampling(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
             None,
             match sampling {
                 SamplingState::AddColor => "Site added — updating preview…",
-                SamplingState::AddSample => "Source sampled from visible image; Target preserved — updating preview…",
+                SamplingState::AddSample => {
+                    "Source sampled from visible image; Target preserved — updating preview…"
+                }
             },
         ) {
             ui_click
@@ -765,14 +828,19 @@ pub(super) fn canvas_sampling(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
             let Some(start) = *origin.borrow() else {
                 return;
             };
-            let Some(pixbuf) = state.borrow().source_pixbuf.clone() else {
-                return;
+            let rect = {
+                let current = state.borrow();
+                let Some(document) = current.session.document() else {
+                    return;
+                };
+                current.viewport.rect(
+                    [document.source.width, document.source.height],
+                    [ui.canvas.width() as f64, ui.canvas.height() as f64],
+                )
             };
-            let scale = (ui.canvas.width() as f64 / pixbuf.width() as f64)
-                .min(ui.canvas.height() as f64 / pixbuf.height() as f64);
             let position = [
-                (start[0] + dx / (pixbuf.width() as f64 * scale)).clamp(0.0, 1.0),
-                (start[1] + dy / (pixbuf.height() as f64 * scale)).clamp(0.0, 1.0),
+                (start[0] + dx / rect.width).clamp(0.0, 1.0),
+                (start[1] + dy / rect.height).clamp(0.0, 1.0),
             ];
             if resample_selected(&state, position, true) {
                 changed.set(true);
@@ -797,7 +865,11 @@ pub(super) fn canvas_sampling(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
             if origin.borrow_mut().take().is_some() && changed.replace(false) {
                 finish_site_drag(&state);
                 sync_document_history_ui(&ui, &state);
-                schedule_voronoi(&ui, &state, "Site moved; Target preserved — updating preview…");
+                schedule_voronoi(
+                    &ui,
+                    &state,
+                    "Site moved; Target preserved — updating preview…",
+                );
                 refresh_voronoi_ui(&ui, &state);
             }
         });
@@ -966,30 +1038,22 @@ fn resample_selected(state: &Rc<RefCell<State>>, position: [f64; 2], coalesced: 
 }
 
 fn canvas_position(canvas: &gtk::DrawingArea, state: &State, x: f64, y: f64) -> Option<[f64; 2]> {
-    let pixbuf = state.source_pixbuf.as_ref()?;
-    let w = canvas.width() as f64;
-    let h = canvas.height() as f64;
-    let scale = (w / pixbuf.width() as f64).min(h / pixbuf.height() as f64);
-    let draw_w = pixbuf.width() as f64 * scale;
-    let draw_h = pixbuf.height() as f64 * scale;
-    let left = (w - draw_w) / 2.0;
-    let top = (h - draw_h) / 2.0;
-    if x < left || y < top || x > left + draw_w || y > top + draw_h {
-        return None;
-    }
-    Some([(x - left) / draw_w, (y - top) / draw_h])
+    let document = state.session.document()?;
+    state
+        .viewport
+        .rect(
+            [document.source.width, document.source.height],
+            [canvas.width() as f64, canvas.height() as f64],
+        )
+        .position([x, y])
 }
 
 fn site_at_canvas_point(canvas: &gtk::DrawingArea, state: &State, x: f64, y: f64) -> Option<u64> {
-    let pixbuf = state.source_pixbuf.as_ref()?;
     let document = state.session.document()?;
-    let width = canvas.width() as f64;
-    let height = canvas.height() as f64;
-    let scale = (width / pixbuf.width() as f64).min(height / pixbuf.height() as f64);
-    let draw_width = pixbuf.width() as f64 * scale;
-    let draw_height = pixbuf.height() as f64 * scale;
-    let left = (width - draw_width) / 2.0;
-    let top = (height - draw_height) / 2.0;
+    let rect = state.viewport.rect(
+        [document.source.width, document.source.height],
+        [canvas.width() as f64, canvas.height() as f64],
+    );
     document
         .recipe
         .voronoi
@@ -997,8 +1061,7 @@ fn site_at_canvas_point(canvas: &gtk::DrawingArea, state: &State, x: f64, y: f64
         .iter()
         .filter_map(|site| {
             let position = site.position?;
-            let marker_x = left + position[0] * draw_width;
-            let marker_y = top + position[1] * draw_height;
+            let [marker_x, marker_y] = rect.point(position);
             let dx = marker_x - x;
             let dy = marker_y - y;
             let distance2 = dx.powi(2) + dy.powi(2);

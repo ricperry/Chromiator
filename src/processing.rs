@@ -844,16 +844,27 @@ pub fn srgb_to_linear(value: f32) -> f32 {
 
 /// Straight encoded-sRGB RGBA8 for GdkPixbuf. Low alpha never changes RGB values.
 pub fn to_display_rgba8(image: &PixelImage) -> DisplayBuffer {
+    to_display_rgba8_cancellable(image, 0, &AtomicU64::new(0)).expect("fixed generation")
+}
+
+pub fn to_display_rgba8_cancellable(
+    image: &PixelImage,
+    generation: u64,
+    current: &AtomicU64,
+) -> Option<DisplayBuffer> {
     let mut bytes = Vec::with_capacity(image.pixels.len() * 4);
-    for &[r, g, b, a] in image.pixels.iter() {
+    for (index, &[r, g, b, a]) in image.pixels.iter().enumerate() {
+        if index % 1024 == 0 && current.load(Ordering::Acquire) != generation {
+            return None;
+        }
         for channel in [r, g, b] {
             bytes.push((linear_to_srgb(channel.clamp(0.0, 1.0)) * 255.0).round() as u8);
         }
         bytes.push((a.clamp(0.0, 1.0) * 255.0).round() as u8);
     }
-    DisplayBuffer {
+    Some(DisplayBuffer {
         width: image.width,
         height: image.height,
         bytes,
-    }
+    })
 }

@@ -1,9 +1,9 @@
 # Source and license provenance
 
-This crate is extracted from the local Bezziator Rust GTK4 application and
-Chromiator color code on 2026-11-21. Both use `GPL-3.0-or-later`; the full GPL v3
-text is included in `LICENSE`. It may be used under GPL v3 by Toniator's
-`GPL-3.0-only` distribution without changing Toniator's license declaration.
+This crate originated in Bezziator's GTK4 code and Chromiator's color code on
+2026-11-21. The shared crate and all three applications use the GNU General
+Public License, version 3 or later (`GPL-3.0-or-later`). The full version 3
+license text is included in `LICENSE`.
 
 | Original path in Bezziator | SHA-256 before extraction | Use here |
 | --- | --- | --- |
@@ -28,3 +28,7 @@ the portal tuple test independently exercises the standard `(v)` reply shape.
 
 The source repositories contain existing uncommitted work. These hashes identify
 the exact extracted inputs without asserting that they match a Git checkpoint.
+
+The save-dialog loop is shared with the Chromiator project and export chooser.
+It uses each application's existing filename rules and GTK's FileDialog to
+obtain the final basename from the desktop document portal.

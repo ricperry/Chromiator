@@ -5,10 +5,15 @@
 pub mod color;
 
 #[cfg(feature = "gtk")]
+mod save_dialog;
+#[cfg(feature = "gtk")]
+pub use save_dialog::choose_save_path;
+
+#[cfg(feature = "gtk")]
 mod theme;
 
 #[cfg(feature = "gtk")]
-pub use theme::{SystemThemeBridge, inherit_system_color_scheme};
+pub use theme::{SystemThemeBridge, inherit_system_color_scheme, prefers_dark};
 
 /// Installs the embedded suite baseline before an optional application resource stylesheet.
 ///

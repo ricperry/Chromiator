@@ -14,9 +14,9 @@ by color similarity, not by a pixel's location on the canvas.
 
 ## Get the app
 
-**Linux downloads:** [Chromiator 0.3.0 preview](https://github.com/ricperry/Chromiator/releases/tag/v0.3.0)
+**Linux downloads:** [Chromiator 0.3.1 preview](https://github.com/ricperry/Chromiator/releases/tag/v0.3.1)
 provides x86_64 AppImage and Flatpak packages, source, license notices, and
-checksums. This is a pre-alpha release; see the [release notes](docs/RELEASE_0.3.0.md)
+checksums. This is a pre-alpha release; see the [release notes](docs/RELEASE_0.3.1.md)
 for installation instructions, verification scope, and compatibility limits.
 See [distribution details](docs/DISTRIBUTION.md) for package evidence.
 
@@ -78,6 +78,8 @@ With Settings hidden, Save, Undo, and Redo remain in Main Menu so the
 window can shrink to its 600 px compact minimum; showing Settings restores the
 toolbar controls and the wider workspace minimum.
 
+Use **Fit** to see the whole image, **100%** for one source pixel per physical output pixel, and **−/+** or Ctrl+wheel to zoom. Pan with the middle mouse button or Ctrl+arrow keys. The view changes leave artwork and sites unchanged.
+
 Click visible artwork to create a site from that color. A Source sample attaches
 to the original image; a Result sample uses the processed color and is detached.
 Clicking an existing site marker selects it. To sample the original image, expose
@@ -116,11 +118,17 @@ more room for Color sites. Expand the group to edit them; point to a control for
 its explanation.
 
 Blending can produce more output colors than the number of Target swatches.
+For exact Target colors, also keep Hue at 0°. Smoothing changes winners rather than Target colors under hard mapping. With zero sites, source colors pass through while Smoothing and Hue still apply; mapping preserves alpha, while smoothing can soften transparency. **Palette behavior…** beside the site controls explains these choices.
+
 Hard transitions are useful for strict palette reduction; wider transitions are
 useful for smooth recoloring. Smoothing σ is measured in original source-image
 pixels. Both the initial and scheduled previews process the full source before
 the result is reduced to fit the 1600-pixel preview limit. A PNG8 export reduced
 with the same sampling therefore matches the preview's displayed pixels.
+
+Scaled views can mix neighboring pixels at edges; use 100% or a full-resolution export to check Target RGB.
+
+Exports suggest a filename derived from the source artwork and offer the last successful format first. PNG 8-bit suits sharing, PNG 16-bit retains finer color steps for editing, and OpenEXR retains linear floating-point colors for compatible tools. A successful format choice becomes project metadata and enables Save when changed; cancellation and failed exports leave it alone. Save the project to preserve the choice across reopening.
 
 ### Presets
 
@@ -156,7 +164,7 @@ reports invalid preset files without preventing valid presets from loading.
 
 **Save Project** writes a `.chromiator` file containing the original artwork and
 editable processing settings. **Save Project As...** creates another project file.
-Recent projects appear on the welcome screen.
+Recent projects appear on the welcome screen. The same Open command accepts source artwork and editable projects. The header names the active image or project and shows whether its project is saved; hover the title for its path and save target. A fresh image can Save immediately to create a separate editable project while keeping the original image unchanged.
 
 Open PNG, JPEG, TIFF, WebP, BMP, or still GIF images. SVG and animated GIF input
 are not supported. Embedded RGB color profiles are interpreted on import; the
@@ -199,8 +207,7 @@ automatically migrated. Application data is stored under
 Main Menu groups File, Edit, View, and Help. The header keeps Open, Save, Undo,
 and Redo on the left, with Settings and Main Menu on the right. Presets and Export
 are in File. Focused text fields retain their native editing shortcuts; dialogs
-keep local edits separate from document history. The image fits the canvas
-automatically; zoom commands are not currently available.
+keep local edits separate from document history. Use Fit, 100%, +/− and Ctrl+wheel to zoom. With canvas focus, 0 fits, 1 shows actual pixels, and Ctrl+arrow keys pan. Middle-button drag also pans; plain arrows retain marker and Split-divider editing. Large pixel views prepare full-resolution buffers in the background; Fit releases them.
 
 Controls expose GTK accessible names and state through AT-SPI2. The target is
 WCAG 2.2 AA interpreted for desktop software with WCAG2ICT; this is not a
@@ -232,6 +239,7 @@ Chromiator is free software under the GNU General Public License, version 3 or
 any later version. See [LICENSE.md](LICENSE.md) for the unmodified license text
 and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for library and color-science
 credits. Third-party components retain their respective licenses.
+Help → About Chromiator shows the built version, source-code license, and direct GitHub repository link.
 
 ### Support development
 

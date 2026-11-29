@@ -18,4 +18,4 @@ Alt+M / S / T / B    Matching / Smoothing / Transition width / Blend space
 Alt+I / P / F    Influence / Source position / Footprint in an expanded site
 Alt+C / H    Color model / Hex in a color picker
 
-The canvas automatically fits the image. Zoom controls are not currently supported.
+Canvas: + / − zoom, 0 fits the whole image, 1 shows actual pixels. Ctrl+wheel zooms. Ctrl+arrow keys or middle-button drag pans. Plain arrow keys retain marker/divider editing.

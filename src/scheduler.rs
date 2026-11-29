@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded, unbounded};
@@ -118,12 +118,15 @@ pub struct PreviewResult {
     pub image: PixelImage,
     pub display: DisplayBuffer,
     pub coverage: Coverage,
+    pub detail: Option<(PixelImage, DisplayBuffer, DisplayBuffer)>,
 }
 
+#[derive(Clone)]
 struct Request {
     generation: u64,
     source: PixelImage,
     recipe: Recipe,
+    detail: bool,
 }
 
 pub struct PreviewScheduler {
@@ -131,6 +134,7 @@ pub struct PreviewScheduler {
     requests: Sender<Request>,
     request_drain: Receiver<Request>,
     results: Receiver<PreviewResult>,
+    pending: Mutex<Option<Request>>,
 }
 
 impl PreviewScheduler {
@@ -142,18 +146,48 @@ impl PreviewScheduler {
         let worker_generation = generation.clone();
         thread::spawn(move || {
             while let Ok(request) = worker_requests.recv() {
-                if let Some((image, coverage)) = process_preview_cancellable_with_progress_and_coverage(
-                    &request.source,
-                    &request.recipe,
-                    request.generation,
-                    &worker_generation,
-                    |_| {},
-                ) {
+                let processed = if request.detail {
+                    crate::processing::process_cancellable_with_progress_and_coverage(
+                        &request.source,
+                        &request.recipe,
+                        request.generation,
+                        &worker_generation,
+                        |_| {},
+                    )
+                    .and_then(|(full, coverage)| {
+                        let source_display = crate::processing::to_display_rgba8_cancellable(
+                            &request.source,
+                            request.generation,
+                            &worker_generation,
+                        )?;
+                        let result_display = crate::processing::to_display_rgba8_cancellable(
+                            &full,
+                            request.generation,
+                            &worker_generation,
+                        )?;
+                        Some((
+                            crate::processing::bounded_preview(&full),
+                            coverage,
+                            Some((full, source_display, result_display)),
+                        ))
+                    })
+                } else {
+                    process_preview_cancellable_with_progress_and_coverage(
+                        &request.source,
+                        &request.recipe,
+                        request.generation,
+                        &worker_generation,
+                        |_| {},
+                    )
+                    .map(|(image, coverage)| (image, coverage, None))
+                };
+                if let Some((image, coverage, detail)) = processed {
                     let _ = result_sender.send(PreviewResult {
                         generation: request.generation,
                         display: to_display_rgba8(&image),
                         image,
                         coverage,
+                        detail,
                     });
                 }
             }
@@ -163,17 +197,36 @@ impl PreviewScheduler {
             requests,
             request_drain,
             results,
+            pending: Mutex::new(None),
         }
     }
 
     /// Schedule a recipe against the full authoritative source; only the processed result is bounded.
     pub fn schedule(&self, source: PixelImage, recipe: Recipe) -> u64 {
+        self.schedule_detail(source, recipe, false)
+    }
+
+    /// Equivalent in-flight or unpublished work is shared by view-only requests. Source identity,
+    /// dimensions, recipe and detail mode remain part of the key; real edits still cancel stale work.
+    pub fn schedule_detail(&self, source: PixelImage, recipe: Recipe, detail: bool) -> u64 {
+        let mut pending = self.pending.lock().expect("preview request lock");
+        if let Some(previous) = pending.as_ref()
+            && previous.detail == detail
+            && previous.source.width == source.width
+            && previous.source.height == source.height
+            && Arc::ptr_eq(&previous.source.pixels, &source.pixels)
+            && previous.recipe == recipe
+        {
+            return previous.generation;
+        }
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         let mut request = Request {
             generation,
             source,
             recipe,
+            detail,
         };
+        *pending = Some(request.clone());
         loop {
             match self.requests.try_send(request) {
                 Ok(()) => break,
@@ -187,16 +240,41 @@ impl PreviewScheduler {
         generation
     }
 
+    /// Discard work belonging to a document that has been replaced.
+    pub fn invalidate(&self) {
+        let mut pending = self.pending.lock().expect("preview request lock");
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        *pending = None;
+        while self.request_drain.try_recv().is_ok() {}
+        while self.results.try_recv().is_ok() {}
+    }
+
+    /// Work remains pending until its current result has been consumed by the caller.
+    pub fn is_pending(&self) -> bool {
+        self.pending.lock().expect("preview request lock").is_some()
+    }
+
     pub fn current_generation(&self) -> u64 {
         self.generation.load(Ordering::Acquire)
     }
 
     pub fn try_latest(&self) -> Option<PreviewResult> {
         let current = self.generation.load(Ordering::Acquire);
-        self.results
+        let result = self
+            .results
             .try_iter()
             .filter(|result| result.generation == current)
-            .last()
+            .last();
+        if let Some(result) = result.as_ref() {
+            let mut pending = self.pending.lock().expect("preview request lock");
+            if pending
+                .as_ref()
+                .is_some_and(|request| request.generation == result.generation)
+            {
+                *pending = None;
+            }
+        }
+        result
     }
 }
 

@@ -41,3 +41,52 @@ pub fn site_label(index: usize) -> String {
 pub fn accessible_site_label(index: usize) -> String {
     site_label(index)
 }
+
+/// View state uses source-pixel scale; all drawing, hit testing and drags share this transform.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Viewport {
+    pub scale: Option<f64>,
+    pub pan: [f64; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ImageRect {
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+}
+impl Viewport {
+    pub fn actual_pixels(scale_factor: i32) -> Self {
+        Self {
+            scale: Some(1.0 / scale_factor.max(1) as f64),
+            pan: [0.0; 2],
+        }
+    }
+
+    pub fn rect(self, source: [u32; 2], canvas: [f64; 2]) -> ImageRect {
+        let fit = (canvas[0] / source[0].max(1) as f64).min(canvas[1] / source[1].max(1) as f64);
+        let scale = self.scale.unwrap_or(fit);
+        let width = source[0] as f64 * scale;
+        let height = source[1] as f64 * scale;
+        ImageRect {
+            left: (canvas[0] - width) / 2.0 + self.pan[0],
+            top: (canvas[1] - height) / 2.0 + self.pan[1],
+            width,
+            height,
+        }
+    }
+}
+impl ImageRect {
+    pub fn position(self, point: [f64; 2]) -> Option<[f64; 2]> {
+        let x = (point[0] - self.left) / self.width;
+        let y = (point[1] - self.top) / self.height;
+        ((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)).then_some([x, y])
+    }
+    pub fn point(self, position: [f64; 2]) -> [f64; 2] {
+        [
+            self.left + position[0] * self.width,
+            self.top + position[1] * self.height,
+        ]
+    }
+}

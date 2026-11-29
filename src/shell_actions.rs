@@ -103,9 +103,16 @@ fn request_replacement(replacement: Replacement, ui: &Rc<Ui>, state: &Rc<RefCell
         execute_replacement(replacement, ui, state);
         return;
     }
+    let (name, save_destination) = {
+        let current = state.borrow();
+        let name = current.session.document().map(|document| chromiator::workflow::document_name(&document.source_name, current.project_path.as_deref())).unwrap_or_else(|| "this document".into());
+        let destination = current.project_path.as_ref().map(|path| format!("Save writes {}.", path.display()))
+            .unwrap_or_else(|| "Save creates a separate editable Chromiator project; the source image is unchanged.".into());
+        (name, destination)
+    };
     let dialog = native_dialog::AlertDialog::builder()
-        .heading("Save changes before replacing this document?")
-        .body("Save continues only after the project is written successfully. Discard replaces without saving; Cancel keeps the current document.")
+        .heading(format!("Save changes to {name} before opening another document?"))
+        .body(format!("{save_destination} Save continues only after writing succeeds. Discard continues without saving; Cancel keeps this document. Choosing or opening another file can still be cancelled without replacing this one."))
         .build();
     dialog.add_response("cancel", "Cancel");
     dialog.add_response("save", "Save");
@@ -127,7 +134,6 @@ fn request_replacement(replacement: Replacement, ui: &Rc<Ui>, state: &Rc<RefCell
 
 fn execute_replacement(replacement: Replacement, ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
     match replacement {
-        Replacement::OpenImage => present_open_dialog(ui, state, OpenIntent::Image),
         Replacement::OpenImageOrProject => {
             present_open_dialog(ui, state, OpenIntent::ImageOrProject)
         }
@@ -227,23 +233,25 @@ fn start_path_open(ui: &Rc<Ui>, state: &Rc<RefCell<State>>, path: PathBuf, inten
         let result = match kind {
             OpenKind::Project => project::open(&path)
                 .map(|document| (document, Some(path.clone()), DocumentKind::Project)),
-            OpenKind::Image => open_raster_job(&path, &token, &sender).map(|(bytes, decoded)| {
-                let mut document = Document {
-                    source_name: path
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into_owned(),
-                    source_bytes: bytes,
-                    source: decoded.pixels,
-                    interpretation: decoded.interpretation,
-                    recipe: Recipe::default(),
-                    export_defaults: ExportDefaults::default(),
-                    dirty: false,
-                };
-                initialize_voronoi(&mut document);
-                (document, None, DocumentKind::Image)
-            }),
+            OpenKind::Image => {
+                open_raster_job(&path, &token, &sender).and_then(|(bytes, decoded)| {
+                    let mut document = Document {
+                        source_name: path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned(),
+                        source_bytes: bytes,
+                        source: decoded.pixels,
+                        interpretation: decoded.interpretation,
+                        recipe: Recipe::default(),
+                        export_defaults: ExportDefaults::default(),
+                        dirty: false,
+                    };
+                    initialize_voronoi(&mut document, &token, &sender)?;
+                    Ok((document, Some(path.clone()), DocumentKind::Image))
+                })
+            }
         }
         .and_then(|(document, project_path, document_kind)| {
             prepare_document(document, project_path, document_kind, &token, &sender)
@@ -270,7 +278,7 @@ pub(super) fn start_example_open(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
     };
     let cli = ui.cli.clone();
     thread::spawn(move || {
-        let result = embedded_example_document().and_then(|mut document| {
+        let result = example::spectrum_document_cancellable(&token).and_then(|mut document| {
             if let Some(degrees) = cli.hue {
                 document.recipe.set_hue_degrees(degrees);
             }
@@ -294,16 +302,21 @@ fn finish_job_controls(ui: &Ui, state: &Rc<RefCell<State>>) {
     ] {
         button.set_sensitive(true);
     }
-    let state = state.borrow();
-    ui.save.set_sensitive(
-        state
-            .session
-            .document()
-            .is_some_and(|document| document.dirty),
-    );
-    ui.save_as.set_sensitive(state.session.document().is_some());
-    ui.export.set_sensitive(state.session.document().is_some());
+    let has_document = state.borrow().session.document().is_some();
+    ui.save_as.set_sensitive(has_document);
+    ui.export.set_sensitive(has_document);
     ui.document_menu.set_sensitive(true);
+    sync_document_history_ui(ui, state);
+}
+
+async fn confirm_final_destination(window: &gtk::Window, chosen: &std::path::Path, final_path: &std::path::Path, kind: &str) -> bool {
+    if chosen == final_path || !final_path.exists() { return true; }
+    let confirm = native_dialog::AlertDialog::builder().heading(format!("Replace existing {kind}?"))
+        .body(format!("{} already exists. Replace it?", final_path.display())).build();
+    confirm.add_response("cancel", "Cancel");
+    confirm.add_response("replace", "Replace");
+    confirm.set_response_appearance("replace", native_dialog::ResponseAppearance::Destructive);
+    confirm.choose_future(Some(window)).await == "replace"
 }
 
 pub(super) fn save_handler(
@@ -320,9 +333,15 @@ pub(super) fn save_handler(
             start_project_save(&ui, &state, path);
             return;
         }
+        let suggested = {
+            let current = state.borrow();
+            current.project_path.as_ref().and_then(|path| path.file_name()).map(|name| name.to_string_lossy().into_owned())
+                .or_else(|| current.session.document().map(|document| chromiator::workflow::suggested_project_name(&document.source_name)))
+                .unwrap_or_else(|| "Untitled.chromiator".into())
+        };
         let dialog = gtk::FileDialog::builder()
             .title("Save Project As")
-            .initial_name("Untitled.chromiator")
+            .initial_name(suggested)
             .default_filter(&open_filter(OpenIntent::Project))
             .build();
         let win = ui.window.clone();
@@ -331,21 +350,18 @@ pub(super) fn save_handler(
         ui.save.set_sensitive(false);
         ui.save_as.set_sensitive(false);
         glib::spawn_future_local(async move {
-            let path = dialog
-                .save_future(Some(&win))
-                .await
-                .ok()
-                .and_then(|file| file.path());
-            if let Some(path) = path {
-                start_project_save(&u, &s, ensure_project_extension(path));
+            let path = creatiator::choose_save_path(&dialog, win.upcast_ref(), ensure_project_extension).await.ok().flatten();
+            if let Some((path, final_path)) = path {
+                if confirm_final_destination(win.upcast_ref(), &path, &final_path, "project").await {
+                    start_project_save(&u, &s, final_path);
+                } else {
+                    s.borrow_mut().pending_replacement = None;
+                    finish_job_controls(&u, &s);
+                    sync_document_history_ui(&u, &s);
+                }
             } else {
                 s.borrow_mut().pending_replacement = None;
-                let dirty = s
-                    .borrow()
-                    .session
-                    .document()
-                    .is_some_and(|document| document.dirty);
-                u.save.set_sensitive(dirty);
+                sync_document_history_ui(&u, &s);
                 u.save_as
                     .set_sensitive(s.borrow().session.document().is_some());
             }
@@ -378,19 +394,39 @@ pub(super) fn export_handler(button: &gtk::Button, ui: &Rc<Ui>, state: Rc<RefCel
     let ui = ui.clone();
     button.connect_clicked(move |_| {
         ui.export.set_sensitive(false);
-        let choose = native_dialog::AlertDialog::builder().heading("Choose export precision").body("PNG: encoded-sRGB integer. OpenEXR: linear-sRGB 32-bit float. Unsupported combinations are not substituted.").build();
-        choose.add_response("cancel", "Cancel"); choose.add_response("p8", "PNG 8-bit"); choose.add_response("p16", "PNG 16-bit"); choose.add_response("exr", "OpenEXR 32f");
+        let (previous, source_name) = {
+            let current = state.borrow();
+            let Some(document) = current.session.document() else { return; };
+            (ExportFormat::from_defaults(&document.export_defaults), document.source_name.clone())
+        };
+        let choose = native_dialog::AlertDialog::builder()
+            .heading("Export image")
+            .body("PNG 8-bit is ready for sharing and supports transparency. PNG 16-bit keeps finer color steps for further editing. OpenEXR keeps linear-light floating-point colors for compatible editing tools. Save a Chromiator project to keep editable sites and settings.")
+            .build();
+        choose.add_response("cancel", "Cancel");
+        choose.add_response("previous", &format!("Use {}", previous.label()));
+        choose.set_default_response("previous");
+        for (id, format) in [("p8", ExportFormat::Png8), ("p16", ExportFormat::Png16), ("exr", ExportFormat::OpenExr32Float)] {
+            if format != previous { choose.add_response(id, format.label()); }
+        }
         let win = ui.window.clone(); let state = state.clone(); let ui = ui.clone();
         glib::spawn_future_local(async move {
-            let (format, ext) = match choose.choose_future(Some(&win)).await.as_str() { "p8" => (ExportFormat::Png8, "png"), "p16" => (ExportFormat::Png16, "png"), "exr" => (ExportFormat::OpenExr32Float, "exr"), _ => { ui.export.set_sensitive(true); return } };
-            let dialog = gtk::FileDialog::builder().title(format.description()).initial_name(format!("Chromiator-result.{ext}")).build();
-            if let Ok(file) = dialog.save_future(Some(&win)).await && let Some(path) = file.path() {
+            let format = match choose.choose_future(Some(&win)).await.as_str() {
+                "previous" => previous, "p8" => ExportFormat::Png8, "p16" => ExportFormat::Png16,
+                "exr" => ExportFormat::OpenExr32Float, _ => { ui.export.set_sensitive(true); return; }
+            };
+            let dialog = gtk::FileDialog::builder().title(format.description()).initial_name(format.suggested_name(&source_name)).build();
+            if let Some((chosen_path, path)) = creatiator::choose_save_path(&dialog, win.upcast_ref(), |path| format.ensure_extension(path)).await.ok().flatten() {
+                if !confirm_final_destination(win.upcast_ref(), &chosen_path, &path, "image").await {
+                    ui.export.set_sensitive(true);
+                    return;
+                }
                 let (document, sender) = { let state = state.borrow(); (state.session.document_cloned(), state.sender.clone()) };
                 if let Some(document) = document {
                     let Some((_, token)) = begin_job(&ui, &state, "Processing full-resolution rows…") else {
                         return;
                     };
-                    thread::spawn(move || { let generation = token.generation(); let result = export::export_recipe_cancellable(&path, &document.source, &document.recipe, format, &token, |fraction, label| { let _ = sender.send(Work::Progress(generation, fraction, label)); }).map(|_| path).map_err(|error| format!("{error:#}")); let _ = sender.send(Work::Export(generation, result)); });
+                    thread::spawn(move || { let generation = token.generation(); let result = export::export_recipe_cancellable(&path, &document.source, &document.recipe, format, &token, |fraction, label| { let _ = sender.send(Work::Progress(generation, fraction, label)); }).map(|_| path).map_err(|error| format!("{error:#}")); let _ = sender.send(Work::Export(generation, format, result)); });
                 }
             } else { ui.export.set_sensitive(true); }
         });
@@ -403,13 +439,22 @@ pub(super) fn poll(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
         let preview = { state.borrow().scheduler.try_latest() };
         if let Some(preview) = preview {
             let mut s = state.borrow_mut();
+            if let Some((image, source, result)) = preview.detail {
+                s.detail_result = Some(image);
+                s.detail_source_pixbuf = Some(pixbuf(source));
+                s.detail_result_pixbuf = Some(pixbuf(result));
+            }
             s.result_pixbuf = Some(pixbuf(preview.display));
             s.result = Some(preview.image);
             s.coverage = preview.coverage;
             drop(s);
             refresh_voronoi_ui(&ui, &state);
             ui.canvas.queue_draw();
-            ui.status.set_label("Unsaved changes — preview current");
+            sync_document_history_ui(&ui, &state);
+            let current = state.borrow();
+            if !current.jobs.is_busy() {
+                ui.status.set_label(current.session.preview_status());
+            }
         }
         let work: Vec<_> = { state.borrow().receiver.try_iter().collect() };
         for w in work {
@@ -477,9 +522,14 @@ pub(super) fn poll(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
                                 site.locked = true;
                             }
                             let mut s = state.borrow_mut();
+                            s.scheduler.invalidate();
                             s.source_pixbuf = Some(pixbuf(source_display));
                             s.result_pixbuf = Some(pixbuf(result_display));
                             s.result = Some(result);
+                            s.viewport = chromiator::canvas::Viewport::default();
+                            s.detail_result = None;
+                            s.detail_source_pixbuf = None;
+                            s.detail_result_pixbuf = None;
                             s.preview_source = Some(preview_source);
                             s.coverage = coverage;
                             if let Err(error) = s.session.load(d) {
@@ -487,10 +537,11 @@ pub(super) fn poll(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
                                 self::error(&ui, "Could not open document", &error.to_string());
                                 continue;
                             }
-                            s.project_path = path.clone();
+                            s.project_path = (document_kind == DocumentKind::Project).then(|| path.clone()).flatten();
+                            s.source_path = (document_kind == DocumentKind::Image).then(|| path.clone()).flatten();
                             s.document_kind = document_kind;
                             drop(s);
-                            if let Some(path) = path {
+                            if document_kind == DocumentKind::Project && let Some(path) = path {
                                 welcome::remember(&ui, &state, &path);
                             }
                             ui.voronoi_panel.set_visible(true);
@@ -603,6 +654,7 @@ pub(super) fn poll(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
                             let replacement = {
                                 let mut s = state.borrow_mut();
                                 s.project_path = Some(path.clone());
+                                s.document_kind = DocumentKind::Project;
                                 mark_document_saved(&mut s);
                                 resolve_pending_after_save(
                                     &mut s.pending_replacement,
@@ -627,7 +679,7 @@ pub(super) fn poll(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
                         }
                     }
                 }
-                Work::Export(generation, result) => {
+                Work::Export(generation, format, result) => {
                     let current = state.borrow().jobs.is_current(generation);
                     if !state.borrow_mut().jobs.acknowledge(generation) {
                         continue;
@@ -638,7 +690,11 @@ pub(super) fn poll(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
                         continue;
                     }
                     match result {
-                        Ok(path) => ui.status.set_label(&format!("Exported {}", path.display())),
+                        Ok(path) => {
+                            state.borrow_mut().session.remember_export_format(format);
+                            sync_document_history_ui(&ui, &state);
+                            ui.status.set_label(&format!("Exported {}", path.display()));
+                        }
                         Err(e) => error(&ui, "Export failed", &e),
                     }
                 }
