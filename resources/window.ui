@@ -22,7 +22,12 @@
       </object>
     </child>
     <child>
-      <object class="GtkBox" id="document_toolbar">
+      <!-- Let the surface reach responsive breakpoints before toolbar labels shrink. -->
+      <object class="GtkScrolledWindow">
+        <property name="hscrollbar-policy">external</property>
+        <property name="vscrollbar-policy">never</property>
+        <property name="visible" bind-source="document_toolbar" bind-property="visible" bind-flags="sync-create"/>
+        <property name="child"><object class="GtkBox" id="document_toolbar">
         <property name="orientation">horizontal</property><property name="spacing">6</property><property name="visible">false</property>
         <style><class name="chromiator-document-toolbar"/></style>
         <child><object class="GtkButton" id="open_button"><property name="label">Open…</property><property name="tooltip-text">Open image or project (Ctrl+O)</property></object></child>
@@ -38,6 +43,7 @@
         <child><object class="GtkBox"><property name="hexpand">true</property></object></child>
         <child><object class="GtkToggleButton" id="sidebar_button"><property name="label">Color Settings</property><property name="tooltip-text">Show or hide Color Settings (Ctrl+,)</property><property name="active">true</property></object></child>
         <child><object class="GtkButton" id="export_button"><property name="tooltip-text">Export full-resolution image (Ctrl+E)</property><property name="sensitive">false</property><property name="label">Export Image…</property><style><class name="suggested-action"/></style></object></child>
+        </object></property>
       </object>
     </child>
     <child>
