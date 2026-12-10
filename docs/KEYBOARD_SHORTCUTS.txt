@@ -1,12 +1,13 @@
 Ctrl+O    Open artwork or a project
 Ctrl+S    Save project
 Ctrl+Shift+S    Save project as
+Ctrl+Shift+P    Browse built-in and personal presets
 Ctrl+E    Export image (Ctrl+Shift+E also works)
 Ctrl+Z    Undo; focused text fields keep native text undo
 Ctrl+Shift+Z / Ctrl+Y    Redo
 Ctrl+Q    Quit, with an unsaved-changes confirmation
-Ctrl+,    Show or hide Settings
-F10    Main Menu
+Ctrl+,    Show or hide Color Settings
+F10    Focus File; Down opens it, arrow keys navigate File / Edit / View / Help, Escape closes
 F1    Help
 Ctrl+?    Keyboard Shortcuts
 Tab / Shift+Tab    Next / previous control
@@ -18,4 +19,4 @@ Alt+M / S / T / B    Matching / Smoothing / Transition width / Blend space
 Alt+I / P / F    Influence / Source position / Footprint in an expanded site
 Alt+C / H    Color model / Hex in a color picker
 
-Canvas: + / − zoom, 0 fits the whole image, 1 shows actual pixels. Ctrl+wheel zooms. Ctrl+arrow keys or middle-button drag pans. Plain arrow keys retain marker/divider editing.
+Canvas: + / − zoom, 0 fits the whole image, 1 shows actual pixels. Ctrl+wheel zooms. When zoomed, drag between markers on the artwork or scroll in either direction to pan. Space+drag pans anywhere, including over markers and the Split divider. Ctrl+arrow keys or middle-button drag also pan. Plain arrow keys retain marker/divider editing. Click to add a site; dragging adds none.

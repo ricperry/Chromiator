@@ -43,6 +43,7 @@ use gtk::gdk::prelude::PaintableExt;
 use gtk::prelude::*;
 
 mod presentation;
+mod preset_summary;
 mod shell_actions;
 mod site_editor;
 mod suite_interface;
@@ -70,7 +71,35 @@ const CANVAS_NATURAL_HEIGHT: i32 = 240;
 const WORKSPACE_VIEWER_MIN_WIDTH: i32 = CANVAS_NATURAL_WIDTH + 24;
 const WORKSPACE_INSPECTOR_MIN_WIDTH: i32 = 360;
 const WORKSPACE_HANDLE_MIN_WIDTH: i32 = 12;
-const WORKSPACE_WINDOW_MIN_COMPACT_WIDTH: i32 = 600;
+const WORKSPACE_WINDOW_MIN_COMPACT_WIDTH: i32 = 360;
+const WORKSPACE_COMPACT_WIDTH: i32 = 760;
+const WORKSPACE_SHORT_TOOLBAR_WIDTH: i32 = 540;
+
+#[derive(Clone, Copy, Default)]
+struct WorkspaceLayoutMemory {
+    compact: Option<bool>,
+    wide_settings_visible: bool,
+}
+
+impl WorkspaceLayoutMemory {
+    fn settings_visible(&mut self, width: i32, active: bool) -> bool {
+        let compact = width < WORKSPACE_COMPACT_WIDTH;
+        let visible = match (self.compact, compact) {
+            (None, true) | (Some(false), true) => {
+                self.wide_settings_visible = active;
+                false
+            }
+            (Some(true), false) => self.wide_settings_visible,
+            (_, false) => {
+                self.wide_settings_visible = active;
+                active
+            }
+            (Some(true), true) => active,
+        };
+        self.compact = Some(compact);
+        visible
+    }
+}
 
 fn workspace_split_bounds(width: i32, handle_width: i32) -> (i32, i32) {
     let minimum_position = WORKSPACE_VIEWER_MIN_WIDTH;
@@ -88,10 +117,6 @@ fn workspace_split_position_for_inspector_width(
     (width - inspector_width - handle_width).clamp(minimum, maximum)
 }
 
-fn workspace_can_preserve_inspector_width(width: i32, inspector_width: i32) -> bool {
-    width - WORKSPACE_VIEWER_MIN_WIDTH - WORKSPACE_HANDLE_MIN_WIDTH >= inspector_width
-}
-
 #[derive(Clone, Copy, Default)]
 struct WorkspaceSplitMemory {
     width: i32,
@@ -101,16 +126,30 @@ struct WorkspaceSplitMemory {
 
 fn connect_workspace_sizing(
     window: &gtk::ApplicationWindow,
-    stack: &gtk::Stack,
-    paned: &gtk::Paned,
-    inspector: &gtk::ScrolledWindow,
+    shell: &ChromiatorMainShell,
+    banner: &gtk::DrawingArea,
     compact_header_controls: &[gtk::Widget],
 ) {
+    let stack = shell.page_stack();
+    let paned = shell.split();
+    let inspector = shell.inspector_scroll();
+    let sidebar_button = shell.sidebar_button();
+    let canvas = shell.canvas();
+    let export = shell.export_button();
+    let presets_button = shell
+        .presets_group()
+        .first_child()
+        .and_then(|child| child.downcast::<gtk::Button>().ok());
     let compact_header_controls: Vec<_> = compact_header_controls
         .iter()
         .map(|widget| widget.downgrade())
         .collect();
-    let split_memory = Rc::new(Cell::new(WorkspaceSplitMemory::default()));
+    let surface_size = Rc::new(Cell::new((0, 0)));
+    let layout_memory = Rc::new(Cell::new(WorkspaceLayoutMemory::default()));
+    let split_memory = Rc::new(Cell::new(WorkspaceSplitMemory {
+        preferred_inspector_width: 400,
+        ..WorkspaceSplitMemory::default()
+    }));
     let adjusting_position = Rc::new(Cell::new(false));
     let pointer_adjusting = Rc::new(Cell::new(false));
     let key_adjusting = Rc::new(Cell::new(false));
@@ -153,7 +192,14 @@ fn connect_workspace_sizing(
         let paned = paned.downgrade();
         let inspector = inspector.downgrade();
         let compact_header_controls = compact_header_controls.clone();
+        let sidebar_button = sidebar_button.downgrade();
+        let canvas = canvas.downgrade();
+        let export = export.downgrade();
+        let presets_button = presets_button.as_ref().map(|button| button.downgrade());
+        let banner = banner.downgrade();
+        let surface_size = surface_size.clone();
         let split_memory = split_memory.clone();
+        let layout_memory = layout_memory.clone();
         let adjusting_position = adjusting_position.clone();
         move || {
             let (Some(window), Some(stack), Some(paned), Some(inspector)) = (
@@ -164,28 +210,91 @@ fn connect_workspace_sizing(
             ) else {
                 return;
             };
+            let (surface_width, surface_height) = surface_size.get();
+            let window_width = if surface_width > 0 {
+                surface_width
+            } else {
+                window.width()
+            };
+            let window_height = if surface_height > 0 {
+                surface_height
+            } else {
+                window.height()
+            };
             let document_page = stack.visible_child_name().as_deref() == Some("document");
+            if let Some(banner) = banner.upgrade() {
+                let height = if window_width < 760 || window_height < 700 {
+                    80
+                } else {
+                    320
+                };
+                if banner.content_height() != height {
+                    banner.set_content_height(height);
+                }
+            }
+            if document_page
+                && window_width > 0
+                && let Some(button) = sidebar_button.upgrade()
+            {
+                let mut memory = layout_memory.get();
+                let active = memory.settings_visible(window_width, button.is_active());
+                let inspector_had_focus = gtk::prelude::GtkWindowExt::focus(&window)
+                    .is_some_and(|focus| focus.is_ancestor(&inspector));
+                // Publish before toggling: visibility notifications reenter this update.
+                layout_memory.set(memory);
+                button.set_active(active);
+                if !active
+                    && inspector_had_focus
+                    && let Some(canvas) = canvas.upgrade()
+                {
+                    canvas.grab_focus();
+                }
+            }
             let inspector_visible = document_page && inspector.is_visible();
-            let narrow_settings = inspector_visible && window.width() > 0 && window.width() < 760;
+            let narrow_settings =
+                inspector_visible && window_width > 0 && window_width < WORKSPACE_COMPACT_WIDTH;
             if let Some(viewer) = paned.start_child() {
                 viewer.set_visible(!narrow_settings);
             }
-            let minimum_width = if !document_page {
-                -1
-            } else if inspector_visible && !narrow_settings {
-                WORKSPACE_VIEWER_MIN_WIDTH
-                    + WORKSPACE_INSPECTOR_MIN_WIDTH
-                    + WORKSPACE_HANDLE_MIN_WIDTH
-            } else {
+            // A wide minimum prevents the compositor from delivering the compact
+            // surface size that switches Settings to its full-width layout.
+            let minimum_width = if document_page {
                 WORKSPACE_WINDOW_MIN_COMPACT_WIDTH
+            } else {
+                -1
             };
             if window.width_request() != minimum_width {
                 window.set_size_request(minimum_width, -1);
             }
             for control in &compact_header_controls {
                 if let Some(control) = control.upgrade() {
-                    control.set_visible(document_page && inspector_visible && !narrow_settings);
+                    control.set_visible(document_page && window_width >= 1000);
                 }
+            }
+            let short_toolbar = window_width > 0 && window_width < WORKSPACE_SHORT_TOOLBAR_WIDTH;
+            if let Some(export) = export.upgrade() {
+                export.set_visible(document_page && !short_toolbar);
+            }
+            if let Some(button) = presets_button.as_ref().and_then(|button| button.upgrade()) {
+                button.set_label(if short_toolbar {
+                    "Presets…"
+                } else {
+                    "Browse Presets…"
+                });
+            }
+            if let Some(button) = sidebar_button.upgrade() {
+                let label = if narrow_settings {
+                    "Back to Canvas"
+                } else {
+                    "Color Settings"
+                };
+                button.set_label(label);
+                button.update_property(&[gtk::accessible::Property::Label(label)]);
+                button.set_tooltip_text(Some(if narrow_settings {
+                    "Return to the artwork canvas (Ctrl+,)"
+                } else {
+                    "Show or hide Color Settings (Ctrl+,)"
+                }));
             }
             let mut memory = split_memory.get();
             if !inspector_visible || narrow_settings {
@@ -199,17 +308,13 @@ fn connect_workspace_sizing(
 
             let width = paned.width();
             let handle_width = WORKSPACE_HANDLE_MIN_WIDTH;
-            let preserve_inspector_width = memory.preferred_inspector_width > 0
-                && (!memory.visible || (memory.width > 0 && memory.width != width));
-            let desired_position = if preserve_inspector_width {
-                workspace_split_position_for_inspector_width(
-                    width,
-                    memory.preferred_inspector_width,
-                    handle_width,
-                )
-            } else {
-                paned.position()
-            };
+            // Restore the artist's width after GTK settles each allocation. Native
+            // drag positions update this width directly; allocation-driven positions do not.
+            let desired_position = workspace_split_position_for_inspector_width(
+                width,
+                memory.preferred_inspector_width,
+                handle_width,
+            );
             let (minimum, maximum) = workspace_split_bounds(width, handle_width);
             let position = desired_position.clamp(minimum, maximum);
             memory.width = width;
@@ -235,10 +340,53 @@ fn connect_workspace_sizing(
 
     let changed = update.clone();
     let queued = queue_update.clone();
-    stack.connect_visible_child_notify(move |_| {
-        changed();
-        queued();
+    stack.connect_visible_child_notify({
+        move |_| {
+            changed();
+            queued();
+        }
     });
+    // A GtkBox layout manager can bypass WidgetImpl::size_allocate, and a hidden
+    // paned child need not change its bounds. Observe the actual native surface.
+    let surface_handler: Rc<RefCell<Option<(gtk::gdk::Surface, glib::SignalHandlerId)>>> =
+        Rc::new(RefCell::new(None));
+    let attach_surface: Rc<dyn Fn(&gtk::ApplicationWindow)> = Rc::new({
+        let surface_handler = surface_handler.clone();
+        let surface_size = surface_size.clone();
+        let queued = queue_update.clone();
+        move |window| {
+            if let Some((surface, handler)) = surface_handler.borrow_mut().take() {
+                surface.disconnect(handler);
+            }
+            if let Some(surface) = window.surface() {
+                surface_size.set((surface.width(), surface.height()));
+                let handler = surface.connect_layout({
+                    let surface_size = surface_size.clone();
+                    let queued = queued.clone();
+                    move |_, width, height| {
+                        if surface_size.replace((width, height)) != (width, height) {
+                            // Change child visibility after the native layout signal.
+                            queued();
+                        }
+                    }
+                });
+                *surface_handler.borrow_mut() = Some((surface, handler));
+                queued();
+            }
+        }
+    });
+    window.connect_realize({
+        let attach_surface = attach_surface.clone();
+        move |window| attach_surface(window)
+    });
+    window.connect_unrealize(move |_| {
+        if let Some((surface, handler)) = surface_handler.borrow_mut().take() {
+            surface.disconnect(handler);
+        }
+    });
+    if window.is_realized() {
+        attach_surface(window);
+    }
     let changed = update.clone();
     let queued = queue_update.clone();
     inspector.connect_visible_notify(move |_| {
@@ -261,11 +409,7 @@ fn connect_workspace_sizing(
             && paned.is_mapped()
             && memory.visible
             && memory.width == paned.width()
-            && (workspace_can_preserve_inspector_width(
-                paned.width(),
-                memory.preferred_inspector_width,
-            ) || pointer_adjusting.get()
-                || key_adjusting.get())
+            && (pointer_adjusting.get() || key_adjusting.get())
         {
             let width = paned.width();
             let handle_width = WORKSPACE_HANDLE_MIN_WIDTH;
@@ -278,8 +422,8 @@ fn connect_workspace_sizing(
             }
         }
         // The paned's native child minima constrain an active drag. Position
-        // notifications only record the user's chosen inspector width; size
-        // and visibility changes restore it through the queued update above.
+        // notifications during pointer/key input record the chosen inspector width;
+        // size and visibility changes restore it through the queued update above.
     });
     update();
 }
@@ -457,8 +601,6 @@ struct Ui {
     progress: gtk::ProgressBar,
     cancel: gtk::Button,
     status_bar: gtk::Box,
-    file_spacer: gtk::Separator,
-    history_spacer: gtk::Separator,
     save: gtk::Button,
     save_as: gtk::Button,
     undo: gtk::Button,
@@ -471,8 +613,10 @@ struct Ui {
     recent_clear: gtk::Button,
     recent_store: RefCell<welcome::RecentProjects>,
     export: gtk::Button,
-    document_menu: gtk::MenuButton,
+    main_menu: gtk::PopoverMenuBar,
+    document_toolbar: gtk::Box,
     presets_menu: gtk::MenuButton,
+    presets_group: gtk::Box,
     hue: gtk::Adjustment,
     picker_dialog: RefCell<Option<gtk::Window>>,
     about_dialog: RefCell<Option<gtk::AboutDialog>>,
@@ -487,14 +631,18 @@ struct Ui {
     sidebar_button: gtk::ToggleButton,
     divider: gtk::Adjustment,
     preset_dialog: gtk::Window,
-    preset_dropdown: gtk::DropDown,
+    preset_selection: gtk::SingleSelection,
+    preset_list: gtk::ListView,
+    preset_name: gtk::Label,
     preset_model: gtk::StringList,
     preset_info: gtk::Label,
+    preset_summary: preset_summary::PresetSummary,
     preset_apply: gtk::Button,
     preset_refresh: gtk::Button,
     preset_folder: gtk::Button,
     preset_dialog_open: Cell<bool>,
     preset_dialog_previous_selection: RefCell<Option<PresetSelectionIdentity>>,
+    preset_dialog_previous_focus: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
     preset_dialog_applied: Cell<bool>,
     syncing: Cell<bool>,
     cli: Cli,
@@ -534,9 +682,12 @@ struct InspectorControls {
 
 struct PresetSelector {
     window: gtk::Window,
-    dropdown: gtk::DropDown,
+    selection: gtk::SingleSelection,
+    list: gtk::ListView,
+    name: gtk::Label,
     model: gtk::StringList,
     info: gtk::Label,
+    summary: preset_summary::PresetSummary,
     apply: gtk::Button,
     refresh: gtk::Button,
     folder: gtk::Button,
@@ -622,12 +773,12 @@ fn build(app: &gtk::Application, cli: Cli) {
         ),
     ]);
     let export = shell.export_button();
-    let document_menu = shell.document_menu();
-    document_menu.set_menu_model(Some(&suite_interface::main_menu()));
-    document_menu.update_property(&[gtk::accessible::Property::Label("Main Menu")]);
+    let main_menu = shell.main_menu();
+    main_menu.set_menu_model(Some(&suite_interface::main_menu()));
+    main_menu.update_property(&[gtk::accessible::Property::Label("Application menus")]);
     let presets_menu = shell.presets_menu();
-    // Retain the existing action owner; File contains the processing preset entries.
-    presets_menu.set_visible(false);
+    presets_menu.set_menu_model(Some(&suite_interface::preset_menu()));
+    presets_menu.update_property(&[gtk::accessible::Property::Label("Preset file actions")]);
     let sidebar_button = shell.sidebar_button();
     let file_spacer = shell.file_spacer();
     let history_spacer = shell.history_spacer();
@@ -674,9 +825,12 @@ fn build(app: &gtk::Application, cli: Cli) {
     } = inspector(&smoothing);
     let PresetSelector {
         window: preset_dialog,
-        dropdown: preset_dropdown,
+        selection: preset_selection,
+        list: preset_list,
+        name: preset_name,
         model: preset_model,
         info: preset_info,
+        summary: preset_summary,
         apply: preset_apply,
         refresh: preset_refresh,
         folder: preset_folder,
@@ -732,21 +886,15 @@ fn build(app: &gtk::Application, cli: Cli) {
         .build();
     let stack = shell.page_stack();
     stack.set_visible_child_name("empty");
-    let workspace_split = shell.split();
-    let compact_header_controls: [gtk::Widget; 5] = [
+    let compact_header_controls: [gtk::Widget; 6] = [
+        open.clone().upcast(),
         save.clone().upcast(),
         undo.clone().upcast(),
         redo.clone().upcast(),
         file_spacer.clone().upcast(),
         history_spacer.clone().upcast(),
     ];
-    connect_workspace_sizing(
-        &window,
-        &stack,
-        &workspace_split,
-        &inspector_scroll,
-        &compact_header_controls,
-    );
+    connect_workspace_sizing(&window, &shell, &banner, &compact_header_controls);
     let progress = shell.progress();
     progress.update_property(&[
         gtk::accessible::Property::Label("Operation progress"),
@@ -785,8 +933,6 @@ fn build(app: &gtk::Application, cli: Cli) {
         progress,
         cancel,
         status_bar: status_box,
-        file_spacer: file_spacer.clone(),
-        history_spacer: history_spacer.clone(),
         save: save.clone(),
         save_as: save_as.clone(),
         undo: undo.clone(),
@@ -799,8 +945,10 @@ fn build(app: &gtk::Application, cli: Cli) {
         recent_clear: shell.welcome_recent_clear(),
         recent_store: RefCell::new(welcome::RecentProjects::load()),
         export: export.clone(),
-        document_menu: document_menu.clone(),
+        main_menu,
+        document_toolbar: shell.document_toolbar(),
         presets_menu: presets_menu.clone(),
+        presets_group: shell.presets_group(),
         hue,
         picker_dialog: RefCell::new(None),
         about_dialog: RefCell::new(None),
@@ -815,14 +963,18 @@ fn build(app: &gtk::Application, cli: Cli) {
         sidebar_button: sidebar_button.clone(),
         divider: divider.clone(),
         preset_dialog,
-        preset_dropdown,
+        preset_selection,
+        preset_list,
+        preset_name,
         preset_model,
         preset_info,
+        preset_summary,
         preset_apply,
         preset_refresh,
         preset_folder,
         preset_dialog_open: Cell::new(false),
         preset_dialog_previous_selection: RefCell::new(None),
+        preset_dialog_previous_focus: RefCell::new(None),
         preset_dialog_applied: Cell::new(false),
         syncing: Cell::new(false),
         cli: cli.clone(),
@@ -897,10 +1049,6 @@ fn build(app: &gtk::Application, cli: Cli) {
         inspector_scroll.set_visible(false);
         sidebar_button.set_active(false);
     }
-    if cli.window_size.is_some_and(|(width, _)| width <= 760) {
-        inspector_scroll.set_visible(false);
-        sidebar_button.set_active(false);
-    }
     actions(
         app,
         &window,
@@ -914,6 +1062,7 @@ fn build(app: &gtk::Application, cli: Cli) {
     creative_history_actions(app, &ui, &state);
     close_guard(&window, state.clone());
     suite_interface::install(app, &ui);
+    suite_interface::install_view_actions(app, &ui, &state);
     poll(&ui, state.clone());
     let cli_has_input = cli.example
         || cli.open.is_some()
@@ -977,7 +1126,7 @@ fn build(app: &gtk::Application, cli: Cli) {
     }
     window.present();
     if cli.screenshot.is_some() && cli.window_size.is_some_and(|(width, _)| width <= 800) {
-        inspector_scroll.set_visible(true);
+        sidebar_button.set_active(true);
     }
     if !cli_has_input && cli.screenshot.is_some() {
         schedule_cli_screenshot(&ui, &state);
@@ -1130,7 +1279,6 @@ fn begin_job(
     ui.progress.set_visible(true);
     ui.cancel.set_visible(true);
     ui.cancel.set_sensitive(true);
-    ui.document_menu.set_sensitive(true);
     ui.status.set_label(label);
     sync_document_history_ui(ui, state);
     sync_contextual_chrome(ui, state);
@@ -1154,7 +1302,6 @@ fn finish_job(ui: &Ui, state: &Rc<RefCell<State>>) {
     ui.save.set_sensitive(dirty);
     ui.save_as.set_sensitive(has_document);
     ui.export.set_sensitive(has_document);
-    ui.document_menu.set_sensitive(true);
     drop(current);
     sync_document_history_ui(ui, state);
     sync_contextual_chrome(ui, state);
@@ -1190,8 +1337,6 @@ fn install_workspace_accessibility(ui: &Rc<Ui>) {
         .update_property(&[gtk::accessible::Property::Label("Save project")]);
     ui.export
         .update_property(&[gtk::accessible::Property::Label("Export image")]);
-    ui.sidebar_button
-        .update_property(&[gtk::accessible::Property::Label("Settings")]);
     ui.progress
         .update_property(&[gtk::accessible::Property::Label(
             "Image processing progress",
@@ -1203,7 +1348,7 @@ fn install_workspace_accessibility(ui: &Rc<Ui>) {
         gtk::accessible::Property::Description("Use arrow keys to select a site and Tab to reach its controls. F6 moves between editing regions."),
     ]);
     ui.canvas.set_tooltip_text(Some(
-        "Artwork canvas. F6 switches editing regions; arrow keys move the selected Source marker.",
+        "Artwork canvas. Click to add a site; drag between markers on the artwork when zoomed to pan. Space+drag pans anywhere; scroll pans and Ctrl+wheel zooms. F6 switches editing regions; arrow keys move the selected Source marker.",
     ));
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -1282,26 +1427,13 @@ fn sync_contextual_chrome(ui: &Ui, state: &Rc<RefCell<State>>) {
     if let Some(titlebar) = ui.window.titlebar() {
         titlebar.set_visible(true);
     }
-    let compact_header = chrome.document_actions && !ui.inspector_scroll.is_visible();
-    for (widget, compact_only) in [
-        (ui.open.clone().upcast::<gtk::Widget>(), false),
-        (ui.save.clone().upcast(), true),
-        (ui.undo.clone().upcast(), true),
-        (ui.redo.clone().upcast(), true),
-        (ui.sidebar_button.clone().upcast(), false),
-        (ui.file_spacer.clone().upcast(), true),
-        (ui.history_spacer.clone().upcast(), true),
-    ] {
-        widget.set_visible(chrome.document_actions && !(compact_header && compact_only));
-    }
-    ui.export.set_visible(false);
-    ui.presets_menu.set_visible(false);
-    ui.document_menu.set_visible(true);
+    ui.document_toolbar.set_visible(chrome.document_actions);
+    ui.presets_group.set_visible(chrome.document_actions);
     let presets_enabled = state.session.document().is_some()
         && !state.jobs.is_busy()
         && !state.picker_visible
         && !ui.preset_dialog_open.get();
-    ui.presets_menu.set_sensitive(presets_enabled);
+    ui.presets_group.set_sensitive(presets_enabled);
     if let Some(app) = ui.window.application() {
         for name in ["select-preset", "load-preset", "save-preset"] {
             if let Some(action) = app
@@ -1312,12 +1444,22 @@ fn sync_contextual_chrome(ui: &Ui, state: &Rc<RefCell<State>>) {
             }
         }
     }
-    if let Some(app) = ui.window.application()
-        && let Some(action) = app
-            .lookup_action("settings")
-            .and_then(|a| a.downcast::<gio::SimpleAction>().ok())
-    {
-        action.set_enabled(chrome.document_actions);
+    if let Some(app) = ui.window.application() {
+        for name in [
+            "settings",
+            "comparison",
+            "zoom-fit",
+            "zoom-actual",
+            "zoom-in",
+            "zoom-out",
+        ] {
+            if let Some(action) = app
+                .lookup_action(name)
+                .and_then(|action| action.downcast::<gio::SimpleAction>().ok())
+            {
+                action.set_enabled(presets_enabled);
+            }
+        }
     }
     ui.status_bar.set_visible(chrome.feedback_bar);
     ui.pipeline_status.set_visible(chrome.pipeline_metadata);
@@ -1334,6 +1476,9 @@ fn preset_actions_allowed(ui: &Ui, state: &Rc<RefCell<State>>) -> bool {
 
 fn set_preset_dialog_open(ui: &Ui, state: &Rc<RefCell<State>>, open: bool) {
     ui.preset_dialog_open.set(open);
+    if !open {
+        ui.preset_summary.cancel();
+    }
     sync_contextual_chrome(ui, state);
 }
 
@@ -1358,6 +1503,7 @@ fn preset_actions(app: &gtk::Application, ui: &Rc<Ui>, state: &Rc<RefCell<State>
         });
         app.add_action(&action);
     }
+    app.set_accels_for_action("app.select-preset", &["<primary><shift>p"]);
     sync_contextual_chrome(ui, state);
 }
 
@@ -1451,19 +1597,62 @@ fn inspector(smoothing: &gtk::SpinButton) -> InspectorControls {
 }
 
 fn preset_selector(parent: &gtk::ApplicationWindow) -> PresetSelector {
-    let model = gtk::StringList::new(&["Choose a preset…"]);
-    let dropdown = gtk::DropDown::new(Some(model.clone()), gtk::Expression::NONE);
-    dropdown.set_hexpand(true);
-    dropdown.update_property(&[
+    let model = gtk::StringList::new(&[]);
+    let selection = gtk::SingleSelection::new(Some(model.clone()));
+    selection.set_autoselect(false);
+    selection.set_can_unselect(true);
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(|_, item| {
+        let item = item.downcast_ref::<gtk::ListItem>().unwrap();
+        let label = gtk::Label::builder()
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .max_width_chars(22)
+            .hexpand(true)
+            .margin_top(8)
+            .margin_bottom(8)
+            .margin_start(12)
+            .margin_end(12)
+            .build();
+        item.set_child(Some(&label));
+    });
+    factory.connect_bind(|_, item| {
+        let item = item.downcast_ref::<gtk::ListItem>().unwrap();
+        let text = item.item().and_downcast::<gtk::StringObject>().unwrap();
+        let label = item.child().and_downcast::<gtk::Label>().unwrap();
+        label.set_label(&text.string());
+        label.set_tooltip_text(Some(&text.string()));
+        item.set_accessible_label(&text.string());
+    });
+    let list = gtk::ListView::new(Some(selection.clone()), Some(factory));
+    list.update_property(&[
         gtk::accessible::Property::Label("Preset selection"),
         gtk::accessible::Property::Description(
             "Choose a built-in or personal processing recipe, then apply it to the current image",
         ),
     ]);
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vexpand(true)
+        .min_content_height(128)
+        .child(&list)
+        .build();
+    scroll.add_css_class("view");
+    let name = gtk::Label::builder()
+        .xalign(0.0)
+        .wrap(true)
+        .lines(2)
+        .max_width_chars(30)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .css_classes(["heading"])
+        .build();
     let info = gtk::Label::builder()
         .label("Built-in and personal Voronoi recipes")
         .xalign(0.0)
         .wrap(true)
+        .lines(3)
+        .max_width_chars(30)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
         .css_classes(["dim-label", "caption"])
         .build();
     let refresh = icon_button("view-refresh-symbolic", "Refresh personal presets");
@@ -1471,20 +1660,22 @@ fn preset_selector(parent: &gtk::ApplicationWindow) -> PresetSelector {
     let convenience = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     convenience.append(&refresh);
     convenience.append(&folder);
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    let content = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     content.add_css_class("suite-dialog-content");
-    content.append(
-        &gtk::Label::builder()
-            .label(
-                "Choose a built-in or personal preset to replace the current processing settings.",
-            )
-            .wrap(true)
-            .xalign(0.0)
-            .build(),
-    );
-    content.append(&dropdown);
-    content.append(&info);
-    content.append(&convenience);
+    let library = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    library.set_width_request(190);
+    library.set_hexpand(true);
+    library.append(&scroll);
+    library.append(&convenience);
+    let details = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    details.set_width_request(272);
+    details.set_hexpand(true);
+    details.append(&name);
+    details.append(&info);
+    let summary = preset_summary::PresetSummary::new();
+    details.append(&summary.root);
+    content.append(&library);
+    content.append(&details);
 
     let cancel = gtk::Button::with_label("Cancel");
     let apply = gtk::Button::with_label("Apply");
@@ -1496,8 +1687,8 @@ fn preset_selector(parent: &gtk::ApplicationWindow) -> PresetSelector {
     header.pack_end(&apply);
     let window = gtk::Window::builder()
         .title("Select Preset")
-        .default_width(440)
-        .default_height(280)
+        .default_width(560)
+        .default_height(390)
         .transient_for(parent)
         .modal(true)
         .destroy_with_parent(true)
@@ -1507,15 +1698,32 @@ fn preset_selector(parent: &gtk::ApplicationWindow) -> PresetSelector {
     window.set_titlebar(Some(&header));
     native_dialog::prepare_modal(&window, parent);
     window.set_default_widget(Some(&cancel));
+    window.connect_map({
+        let list = list.clone();
+        let selection = selection.clone();
+        move |_| {
+            let list = list.clone();
+            let selection = selection.clone();
+            glib::idle_add_local_once(move || {
+                let selected = selection.selected();
+                if selected != gtk::INVALID_LIST_POSITION {
+                    list.scroll_to(selected, gtk::ListScrollFlags::NONE, None);
+                }
+            });
+        }
+    });
     cancel.connect_clicked({
         let window = window.clone();
         move |_| window.close()
     });
     PresetSelector {
         window,
-        dropdown,
+        selection,
+        list,
+        name,
         model,
         info,
+        summary,
         apply,
         refresh,
         folder,
@@ -1642,7 +1850,7 @@ fn apply_session_change(
         }
     }
     ui.syncing.set(true);
-    ui.preset_dropdown.set_selected(0);
+    select_preset_index(ui, 0);
     ui.syncing.set(false);
     ui.save.set_sensitive(change.dirty);
     ui.status.set_label(message);
@@ -1677,6 +1885,35 @@ fn submit_session_edit(
     apply_session_change(ui, state, change, message)
 }
 
+// Recipe selection helpers retain the established 1-based identity indices; zero
+// means no selection, while the visible list contains only actual named looks.
+fn selected_preset_index(ui: &Ui) -> usize {
+    let selected = ui.preset_selection.selected();
+    if selected == gtk::INVALID_LIST_POSITION {
+        0
+    } else {
+        selected as usize + 1
+    }
+}
+
+fn select_preset_index(ui: &Ui, index: usize) {
+    ui.preset_selection.set_selected(
+        index
+            .checked_sub(1)
+            .map_or(gtk::INVALID_LIST_POSITION, |index| index as u32),
+    );
+    if ui.preset_dialog.is_visible() && index > 0 {
+        let list = ui.preset_list.clone();
+        let selection = ui.preset_selection.clone();
+        glib::idle_add_local_once(move || {
+            let selected = selection.selected();
+            if selected != gtk::INVALID_LIST_POSITION {
+                list.scroll_to(selected, gtk::ListScrollFlags::NONE, None);
+            }
+        });
+    }
+}
+
 fn update_preset_info(ui: &Ui, state: &Rc<RefCell<State>>) {
     let current = state.borrow();
     let count = STARTER_LOOKS.len() + current.preset_entries.len();
@@ -1692,7 +1929,7 @@ fn update_preset_info(ui: &Ui, state: &Rc<RefCell<State>>) {
             if errors == 1 { "" } else { "s" }
         )
     };
-    let selected = ui.preset_dropdown.selected() as usize;
+    let selected = selected_preset_index(ui);
     let description = if selected == 0 {
         "Choose a preset, then Apply to replace the processing settings".into()
     } else if let Some(look) = STARTER_LOOKS.get(selected - 1) {
@@ -1713,14 +1950,33 @@ fn update_preset_info(ui: &Ui, state: &Rc<RefCell<State>>) {
             })
             .unwrap_or_else(|| "Personal preset · no description".into())
     };
+    let name = selected
+        .checked_sub(1)
+        .and_then(|index| ui.preset_model.string(index as u32));
+    ui.preset_name
+        .set_label(name.as_deref().unwrap_or("Select a preset"));
+    ui.preset_name.set_tooltip_text(name.as_deref());
+    ui.preset_info.set_label(&description);
     ui.preset_info
-        .set_label(&format!("{summary} · {description}"));
-    ui.preset_dropdown
         .set_tooltip_text(Some(&format!("{summary} · {description}")));
+    if ui.preset_dialog.is_visible() {
+        let recipe = selected.checked_sub(1).and_then(|index| {
+            STARTER_LOOKS
+                .get(index)
+                .map(|look| recipe_for_starter_look(*look))
+                .or_else(|| {
+                    index
+                        .checked_sub(STARTER_LOOKS.len())
+                        .and_then(|index| current.preset_entries.get(index))
+                        .map(|entry| entry.preset.recipe())
+                })
+        });
+        ui.preset_summary.update(recipe, Some(&ui.preset_dialog));
+    }
 }
 
 fn unified_preset_labels(entries: &[PresetEntry]) -> Vec<String> {
-    let mut labels = vec!["Choose a preset…".to_owned()];
+    let mut labels = Vec::new();
     labels.extend(STARTER_LOOKS.iter().map(|look| look.name.to_owned()));
     labels.extend(
         entries
@@ -1747,8 +2003,7 @@ fn install_preset_scan(
     }
     ui.syncing.set(true);
     sync_string_list(&ui.preset_model, &labels);
-    ui.preset_dropdown
-        .set_selected(selected.map_or(0, |index| index as u32));
+    select_preset_index(ui, selected.unwrap_or(0));
     ui.syncing.set(false);
     ui.preset_apply.set_sensitive(selected.is_some());
     update_preset_info(ui, state);
@@ -1774,7 +2029,7 @@ fn install_preset_scan(
 }
 
 fn refresh_preset_ui(ui: &Ui, state: &Rc<RefCell<State>>, show_errors: bool) {
-    let selected = ui.preset_dropdown.selected() as usize;
+    let selected = selected_preset_index(ui);
     let previous = preset_selection_identity(selected, &state.borrow().preset_entries);
     match PresetStore::system().scan() {
         Ok(scan) => install_preset_scan(ui, state, scan, previous.as_ref(), show_errors),
@@ -1787,7 +2042,7 @@ fn refresh_preset_ui(ui: &Ui, state: &Rc<RefCell<State>>, show_errors: bool) {
 
 fn set_preset_selection(ui: &Ui, state: &Rc<RefCell<State>>, selected: usize) {
     ui.syncing.set(true);
-    ui.preset_dropdown.set_selected(selected as u32);
+    select_preset_index(ui, selected);
     ui.syncing.set(false);
     update_preset_info(ui, state);
     ui.preset_apply.set_sensitive(selected != 0);
@@ -1949,7 +2204,7 @@ fn creative_history_step(ui: &Rc<Ui>, state: &Rc<RefCell<State>>, redo: bool) {
         },
     );
     ui.syncing.set(true);
-    ui.preset_dropdown.set_selected(0);
+    select_preset_index(ui, 0);
     ui.syncing.set(false);
     sync_recipe_controls(ui, state);
     refresh_voronoi_ui(ui, state);
@@ -2142,16 +2397,21 @@ fn present_preset_selector(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
     if !preset_actions_allowed(ui, state) {
         return;
     }
-    *ui.preset_dialog_previous_selection.borrow_mut() = preset_selection_identity(
-        ui.preset_dropdown.selected() as usize,
-        &state.borrow().preset_entries,
-    );
+    *ui.preset_dialog_previous_selection.borrow_mut() =
+        preset_selection_identity(selected_preset_index(ui), &state.borrow().preset_entries);
+    // Capture before disabling the action/group can move focus away from its opener.
+    *ui.preset_dialog_previous_focus.borrow_mut() =
+        gtk::prelude::GtkWindowExt::focus(&ui.window).map(|widget| widget.downgrade());
     ui.preset_dialog_applied.set(false);
     set_preset_dialog_open(ui, state, true);
     refresh_preset_ui(ui, state, true);
+    if selected_preset_index(ui) == 0 && ui.preset_model.n_items() > 0 {
+        set_preset_selection(ui, state, 1);
+    }
     ui.preset_apply
-        .set_sensitive(ui.preset_dropdown.selected() != 0);
+        .set_sensitive(selected_preset_index(ui) != 0);
     ui.preset_dialog.present();
+    update_preset_info(ui, state);
 }
 
 fn open_preset_folder(ui: &Ui) {
@@ -2171,27 +2431,48 @@ fn open_preset_folder(ui: &Ui) {
 
 fn preset_controls(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
     refresh_preset_ui(ui, &state, false);
+    ui.preset_dialog.connect_hide({
+        let weak = Rc::downgrade(ui);
+        move |_| {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            let previous = ui.preset_dialog_previous_focus.borrow_mut().take();
+            let parent = ui.window.downgrade();
+            // Run after the shared modal restoration; this earlier snapshot retains
+            // the real opener even if disabling its action moved focus before map.
+            glib::idle_add_local_once(move || {
+                if let Some(parent) = parent.upgrade()
+                    && !native_dialog::modal_child_open(&parent)
+                    && let Some(widget) = previous.and_then(|previous| previous.upgrade())
+                    && widget.is_mapped()
+                    && widget.is_sensitive()
+                {
+                    widget.grab_focus();
+                }
+            });
+        }
+    });
     {
         let ui = ui.clone();
         let state = state.clone();
-        ui.preset_dropdown
+        ui.preset_selection
             .clone()
-            .connect_selected_notify(move |dropdown| {
+            .connect_selected_notify(move |_| {
                 if ui.syncing.get() {
                     return;
                 }
-                let selected = dropdown.selected();
+                let selected = selected_preset_index(&ui);
                 update_preset_info(&ui, &state);
-                ui.preset_apply
-                    .set_sensitive(selected != gtk::INVALID_LIST_POSITION && selected != 0);
+                ui.preset_apply.set_sensitive(selected != 0);
             });
     }
     {
         let ui = ui.clone();
         let state = state.clone();
         ui.preset_apply.clone().connect_clicked(move |_| {
-            let selected = ui.preset_dropdown.selected();
-            if selected == gtk::INVALID_LIST_POSITION || selected == 0 {
+            let selected = selected_preset_index(&ui);
+            if selected == 0 {
                 return;
             }
             let available = {
@@ -2203,7 +2484,7 @@ fn preset_controls(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
             if !available {
                 return;
             }
-            if apply_preset_selection(&ui, &state, selected as usize) {
+            if apply_preset_selection(&ui, &state, selected) {
                 ui.preset_dialog_applied.set(true);
                 ui.preset_dialog.close();
             }
@@ -2219,9 +2500,9 @@ fn preset_controls(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
                     ui.preset_dialog_previous_selection.borrow().as_ref(),
                     &state.borrow().preset_entries,
                 )
-                .unwrap_or(0) as u32;
+                .unwrap_or(0);
                 ui.syncing.set(true);
-                ui.preset_dropdown.set_selected(previous);
+                select_preset_index(&ui, previous);
                 ui.syncing.set(false);
                 update_preset_info(&ui, &state);
                 ui.preset_apply.set_sensitive(previous != 0);
@@ -2403,13 +2684,13 @@ mod tests {
     use super::{
         CANVAS_NATURAL_HEIGHT, CANVAS_NATURAL_WIDTH, CREATIVE_FOCUS_CLASS, CanvasSiteAction, Cli,
         PickerGesture, PickerLocalHistory, STARTER_LOOKS, VORONOI_MATCHING_LABELS,
-        accessible_site_label, application_flags, canvas_site_action, contextual_chrome,
-        divider_from_canvas_x, embedded_example_pixbuf, example, marker_hit_test,
-        picker_lightness_sequence, picker_plane_encoded_sample, picker_plane_physical_size,
-        preset_selection_identity, preset_selection_index, selected_user_preset_index, site_label,
-        split_divider_hit, unified_preset_labels, visible_voronoi_matching_at,
-        visible_voronoi_matching_index, workspace_can_preserve_inspector_width,
-        workspace_split_bounds, workspace_split_position_for_inspector_width,
+        WorkspaceLayoutMemory, accessible_site_label, application_flags, canvas_site_action,
+        contextual_chrome, divider_from_canvas_x, embedded_example_pixbuf, example,
+        marker_hit_test, picker_lightness_sequence, picker_plane_encoded_sample,
+        picker_plane_physical_size, preset_selection_identity, preset_selection_index,
+        selected_user_preset_index, site_label, split_divider_hit, unified_preset_labels,
+        visible_voronoi_matching_at, visible_voronoi_matching_index, workspace_split_bounds,
+        workspace_split_position_for_inspector_width,
     };
     use chromiator::{
         color::{ColorModel, DraftColor},
@@ -2523,8 +2804,46 @@ mod tests {
             workspace_split_position_for_inspector_width(1180, 512, 12),
             656
         );
-        assert!(!workspace_can_preserve_inspector_width(716, 512));
-        assert!(workspace_can_preserve_inspector_width(1180, 512));
+    }
+
+    #[test]
+    fn compact_entry_keeps_artwork_visible_and_restores_wide_settings() {
+        let mut layout = WorkspaceLayoutMemory::default();
+        assert!(layout.settings_visible(1180, true));
+        assert!(!layout.settings_visible(759, true));
+        assert!(!layout.settings_visible(360, false));
+        assert!(layout.settings_visible(760, false));
+        // A new compact entry returns to canvas even after the previous compact
+        // visit explicitly opened settings.
+        assert!(!layout.settings_visible(600, true));
+        assert!(layout.settings_visible(600, true));
+        assert!(layout.settings_visible(400, true));
+        assert!(layout.settings_visible(1180, true));
+        assert!(!layout.settings_visible(600, true));
+    }
+
+    #[test]
+    fn compact_settings_do_not_overwrite_a_hidden_wide_inspector() {
+        let mut layout = WorkspaceLayoutMemory::default();
+        assert!(!layout.settings_visible(1024, false));
+        assert!(!layout.settings_visible(600, false));
+        assert!(layout.settings_visible(600, true));
+        assert!(layout.settings_visible(360, true));
+        assert!(!layout.settings_visible(1024, true));
+    }
+
+    #[test]
+    fn first_compact_document_and_replacements_keep_the_chosen_view() {
+        let mut layout = WorkspaceLayoutMemory::default();
+        assert!(!layout.settings_visible(400, true));
+        assert!(!layout.settings_visible(400, false));
+        // Choosing Settings remains authoritative for compact resizes and
+        // replacement documents; returning to canvas does not change wide mode.
+        assert!(layout.settings_visible(400, true));
+        assert!(layout.settings_visible(600, true));
+        assert!(layout.settings_visible(600, true));
+        assert!(!layout.settings_visible(600, false));
+        assert!(layout.settings_visible(1180, false));
     }
 
     #[test]
@@ -2609,7 +2928,6 @@ mod tests {
         assert_eq!(
             unified_preset_labels(&[user]),
             [
-                "Choose a preset…",
                 "Ink & Paper",
                 "Desert Dusk",
                 "Blueprint",

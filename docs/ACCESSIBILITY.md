@@ -10,7 +10,8 @@ compliance certification or a claim of complete assistive-technology support.
 
 Tab/Shift+Tab uses native traversal. F6/Shift+F6 cycles the canvas, mapping
 controls, and site list; with Settings hidden it returns to the canvas. F10
-opens Main Menu and Ctrl+, toggles Settings. Native menu arrows, Enter and
+focuses File in the visible File/Edit/View/Help menu bar (Down opens it) and Ctrl+, toggles Color
+Settings. Its View check state follows the toolbar toggle. Native menu arrows, Enter and
 Escape apply. F1 and Ctrl+? open bundled native help and shortcuts.
 
 Visible labels, accessible names, descriptions, native roles, enabled states,
@@ -32,7 +33,8 @@ divider; other canvas arrow keys move an attached selected Source marker.
 Pointer sampling still requires spatial interaction; the site list provides
 parameter editing.
 No claim is made that every artistic canvas task is possible with a screen
-reader or keyboard alone. Fit is automatic and interactive zoom is unavailable.
+reader or keyboard alone. Fit, actual pixels and interactive zoom are available
+through View, canvas buttons, and canvas keyboard shortcuts.
 
 Private Sway checks combine rendered output and AT-SPI state, including narrow
 layout, larger fonts and theme variants. They do not establish human keyboard,

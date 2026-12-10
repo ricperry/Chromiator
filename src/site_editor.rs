@@ -7,7 +7,7 @@ use super::*;
 
 pub(super) fn group_selection(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
     // Keep creation available independently of row selection, including an empty list.
-    let add = gtk::Button::with_label("+");
+    let add = gtk::Button::with_label("Add Site…");
     add.set_halign(gtk::Align::End);
     add.set_tooltip_text(Some("Add a detached Source color"));
     let info = gtk::Button::with_label("Palette behavior…");
@@ -41,7 +41,7 @@ pub(super) fn group_selection(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
     });
     add.reset_relation(gtk::AccessibleRelation::LabelledBy);
     add.update_property(&[
-        gtk::accessible::Property::Label("Add Source color"),
+        gtk::accessible::Property::Label("Add Site…"),
         gtk::accessible::Property::Description(
             "Open the color picker to create a detached site. Cancel adds nothing.",
         ),
@@ -63,7 +63,9 @@ pub(super) fn group_selection(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
         let weak = Rc::downgrade(ui);
         let state = state.clone();
         add.connect_clicked(move |_| {
-            let Some(ui) = weak.upgrade() else { return; };
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
             let can_edit = {
                 let current = state.borrow();
                 current.session.document().is_some() && !current.jobs.is_busy()
@@ -139,10 +141,15 @@ fn visible_canvas_sample(
 }
 
 fn add_site_from_artwork(
-    ui: &Rc<Ui>, state: &Rc<RefCell<State>>, position: [f64; 2], canvas_x: f64,
+    ui: &Rc<Ui>,
+    state: &Rc<RefCell<State>>,
+    position: [f64; 2],
+    canvas_x: f64,
 ) -> bool {
     let sample = visible_canvas_sample(&state.borrow(), position, canvas_x, ui.canvas.width());
-    let Some((color, position)) = sample else { return false; };
+    let Some((color, position)) = sample else {
+        return false;
+    };
     if submit_session_edit(
         ui,
         state,
@@ -236,7 +243,10 @@ pub(super) fn refresh_voronoi_ui(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
             .map(|(_, count)| *count)
             .unwrap_or(0);
         let row = gtk::Expander::new(None);
-        row.update_property(&[gtk::accessible::Property::Label(&format!("Site {} details", index + 1))]);
+        row.update_property(&[gtk::accessible::Property::Label(&format!(
+            "Site {} details",
+            index + 1
+        ))]);
         row.set_expanded(expanded_site == Some(site_id));
         let title = gtk::Label::builder()
             .label(site_label(index))
@@ -244,32 +254,40 @@ pub(super) fn refresh_voronoi_ui(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
             .build();
         let subtitle = gtk::Label::builder()
             .label(format!(
-                "{} · {:.1}%{}",
+                "{:.1}% coverage",
+                covered as f64 * 100.0 / visible as f64
+            ))
+            .xalign(0.0)
+            .css_classes(["dim-label"])
+            .build();
+        let attachment = gtk::Label::builder()
+            .label(format!(
+                "{}{}",
                 if site.position.is_some() {
                     "Attached"
                 } else {
                     "Detached"
                 },
-                covered as f64 * 100.0 / visible as f64,
                 if site.locked { " · Locked" } else { "" }
             ))
             .xalign(0.0)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
             .css_classes(["dim-label", "caption"])
             .build();
         let row_labels = gtk::Box::new(gtk::Orientation::Vertical, 2);
         row_labels.set_hexpand(true);
         row_labels.append(&title);
         row_labels.append(&subtitle);
+        row_labels.append(&attachment);
         subtitle.set_tooltip_text(Some("Winning-site coverage before blending, not the site's fractional contribution to blended colors."));
         let row_header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         row_header.append(&row_labels);
         row.set_label_widget(Some(&row_header));
         let list_row = gtk::ListBoxRow::new();
+        list_row.add_css_class("chromiator-site-row");
         list_row.update_property(&[gtk::accessible::Property::Label(&site_label(index))]);
         list_row.set_widget_name(&site.id.to_string());
         row.set_tooltip_text(Some(&format!(
-            "{} details — Source, Target, coverage, and lock",
+            "Expand {} for Influence, Source position, and Footprint sampling.",
             accessible_site_label(index)
         )));
         let lock = gtk::ToggleButton::builder()
@@ -400,7 +418,8 @@ pub(super) fn refresh_voronoi_ui(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
         );
         match_target.set_tooltip_text(Some("Match target to source"));
         match_target.update_property(&[gtk::accessible::Property::Label(&format!(
-            "Match target to source for Site {}", index + 1
+            "Match target to source for Site {}",
+            index + 1
         ))]);
         let delete = icon_button("user-trash-symbolic", "Delete Site…");
         delete.add_css_class("flat");
@@ -425,8 +444,8 @@ pub(super) fn refresh_voronoi_ui(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
             ("Source _position", reattach.upcast_ref::<gtk::Widget>()),
             ("_Footprint", sample_size.upcast_ref::<gtk::Widget>()),
         ]
-            .into_iter()
-            .enumerate()
+        .into_iter()
+        .enumerate()
         {
             let label = gtk::Label::builder()
                 .label(label_text)
@@ -435,7 +454,8 @@ pub(super) fn refresh_voronoi_ui(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
                 .hexpand(true)
                 .build();
             label.set_mnemonic_widget(Some(control));
-            control.update_relation(&[gtk::accessible::Relation::LabelledBy(&[label.upcast_ref()])]);
+            control
+                .update_relation(&[gtk::accessible::Relation::LabelledBy(&[label.upcast_ref()])]);
             details.attach(&label, 0, row_index as i32, 1, 1);
         }
         details.attach(&influence, 1, 0, 1, 1);
@@ -487,7 +507,9 @@ pub(super) fn refresh_voronoi_ui(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
             match_target.connect_clicked(move |_| {
                 let color = {
                     let current = state.borrow();
-                    current.session.document()
+                    current
+                        .session
+                        .document()
                         .and_then(|document| document.recipe.voronoi.site(site_id))
                         .map(|site| {
                             [
@@ -497,9 +519,14 @@ pub(super) fn refresh_voronoi_ui(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
                             ]
                         })
                 };
-                let Some(color) = color else { return; };
+                let Some(color) = color else {
+                    return;
+                };
                 if submit_session_edit(
-                    &ui, &state, EditCommand::SetTarget { site_id, color }, None,
+                    &ui,
+                    &state,
+                    EditCommand::SetTarget { site_id, color },
+                    None,
                     "Target matched to Source - updating preview...",
                 ) {
                     refresh_voronoi_ui(&ui, &state);
@@ -594,6 +621,9 @@ pub(super) fn refresh_voronoi_ui(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
                 ui.status.set_label(
                     "Click a visible source color to set Source; Target is preserved — Escape cancels",
                 );
+                if ui.window.width() < WORKSPACE_COMPACT_WIDTH {
+                    ui.sidebar_button.set_active(false);
+                }
                 ui.canvas.grab_focus();
             });
         }
@@ -651,12 +681,48 @@ pub(super) fn refresh_voronoi_ui(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+enum CanvasDrag {
+    #[default]
+    Idle,
+    Pan([f64; 2]),
+    Divider(f64),
+    Marker([f64; 2]),
+}
+
 pub(super) fn canvas_sampling(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
+    let space_pan = Rc::new(Cell::new(false));
+    let click_origin = Rc::new(Cell::new(None::<[f64; 2]>));
+    let click_blocked = Rc::new(Cell::new(false));
     let click = gtk::GestureClick::new();
+    click.set_button(1);
+    click.connect_pressed({
+        let canvas = ui.canvas.clone();
+        let origin = click_origin.clone();
+        let blocked = click_blocked.clone();
+        let space_pan = space_pan.clone();
+        move |_, _, x, y| {
+            canvas.grab_focus();
+            origin.set(Some([x, y]));
+            blocked.set(space_pan.get());
+        }
+    });
     let ui_click = ui.clone();
     let state_click = state.clone();
-    click.connect_pressed(move |gesture, _, x, y| {
-        if gesture.current_button() != 1 {
+    let blocked_on_release = click_blocked.clone();
+    click.connect_released(move |_, _, x, y| {
+        let Some(start) = click_origin.take() else {
+            return;
+        };
+        // Wait for release to distinguish a site click from a canvas pan.
+        if blocked_on_release.get()
+            || ui_click.canvas.drag_check_threshold(
+                start[0] as i32,
+                start[1] as i32,
+                x as i32,
+                y as i32,
+            )
+        {
             return;
         }
         if state_click.borrow().mode == CompareMode::Split
@@ -759,26 +825,39 @@ pub(super) fn canvas_sampling(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
     });
     ui.canvas.add_controller(click);
 
-    let drag_origin = Rc::new(RefCell::new(None::<[f64; 2]>));
+    let drag_target = Rc::new(Cell::new(CanvasDrag::Idle));
     let drag_changed = Rc::new(Cell::new(false));
-    let split_drag_origin = Rc::new(Cell::new(None::<f64>));
     let drag = gtk::GestureDrag::new();
+    drag.set_button(1);
     {
-        let origin = drag_origin.clone();
+        let target = drag_target.clone();
         let changed = drag_changed.clone();
-        let split_origin = split_drag_origin.clone();
+        let space_pan = space_pan.clone();
+        let click_blocked = click_blocked.clone();
         let ui = ui.clone();
         let state = state.clone();
         drag.connect_drag_begin(move |_, x, y| {
+            target.set(CanvasDrag::Idle);
+            changed.set(false);
+            if space_pan.get() && state.borrow().session.document().is_some() {
+                click_blocked.set(true);
+                target.set(CanvasDrag::Pan(state.borrow().viewport.pan));
+                ui.canvas.set_cursor_from_name(Some("grabbing"));
+                return;
+            }
             if state.borrow().mode == CompareMode::Split
                 && split_divider_hit(x, ui.canvas.width(), state.borrow().divider)
             {
-                split_origin.set(Some(x));
+                target.set(CanvasDrag::Divider(x));
                 ui.divider
                     .set_value(divider_from_canvas_x(x, ui.canvas.width()));
                 return;
             }
-            if canvas_position(&ui.canvas, &state.borrow(), x, y).is_none() {
+            if state.borrow().sampling.is_some() {
+                let current = state.borrow();
+                if current.viewport.scale.is_some() {
+                    target.set(CanvasDrag::Pan(current.viewport.pan));
+                }
                 return;
             }
             let nearest = {
@@ -803,30 +882,43 @@ pub(super) fn canvas_sampling(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
                     ui.status
                         .set_label("Unlock this site before moving its Source marker");
                 } else {
-                    *origin.borrow_mut() = Some(position);
-                    changed.set(false);
+                    target.set(CanvasDrag::Marker(position));
                 }
+            } else if state.borrow().viewport.scale.is_some() {
+                target.set(CanvasDrag::Pan(state.borrow().viewport.pan));
             }
         });
     }
     {
-        let origin = drag_origin.clone();
-        let split_origin = split_drag_origin.clone();
+        let target = drag_target.clone();
         let changed = drag_changed.clone();
+        let click_blocked = click_blocked.clone();
         let ui = ui.clone();
         let state = state.clone();
         drag.connect_drag_update(move |_, dx, dy| {
-            if let Some(start_x) = split_origin.get() {
-                ui.divider
-                    .set_value(divider_from_canvas_x(start_x + dx, ui.canvas.width()));
-                ui.status.set_label(&format!(
-                    "Split divider · {:.0}%",
-                    ui.divider.value() * 100.0
-                ));
-                return;
+            if ui.canvas.drag_check_threshold(0, 0, dx as i32, dy as i32) {
+                click_blocked.set(true);
             }
-            let Some(start) = *origin.borrow() else {
-                return;
+            let start = match target.get() {
+                CanvasDrag::Pan(start) => {
+                    if click_blocked.get() {
+                        state.borrow_mut().viewport.pan = [start[0] + dx, start[1] + dy];
+                        ui.canvas.set_cursor_from_name(Some("grabbing"));
+                        ui.canvas.queue_draw();
+                    }
+                    return;
+                }
+                CanvasDrag::Divider(start_x) => {
+                    ui.divider
+                        .set_value(divider_from_canvas_x(start_x + dx, ui.canvas.width()));
+                    ui.status.set_label(&format!(
+                        "Split divider · {:.0}%",
+                        ui.divider.value() * 100.0
+                    ));
+                    return;
+                }
+                CanvasDrag::Marker(start) => start,
+                CanvasDrag::Idle => return,
             };
             let rect = {
                 let current = state.borrow();
@@ -849,20 +941,29 @@ pub(super) fn canvas_sampling(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
         });
     }
     {
-        let origin = drag_origin;
+        let target = drag_target.clone();
         let changed = drag_changed;
-        let split_origin = split_drag_origin;
+        let space_pan = space_pan.clone();
         let ui = ui.clone();
         let state = state.clone();
         drag.connect_drag_end(move |_, _, _| {
-            if split_origin.take().is_some() {
-                ui.status.set_label(&format!(
-                    "Split divider set to {:.0}%",
-                    ui.divider.value() * 100.0
-                ));
-                return;
+            match target.take() {
+                CanvasDrag::Pan(_) => {
+                    ui.canvas
+                        .set_cursor_from_name(space_pan.get().then_some("grab"));
+                    return;
+                }
+                CanvasDrag::Divider(_) => {
+                    ui.status.set_label(&format!(
+                        "Split divider set to {:.0}%",
+                        ui.divider.value() * 100.0
+                    ));
+                    return;
+                }
+                CanvasDrag::Marker(_) => {}
+                CanvasDrag::Idle => return,
             }
-            if origin.borrow_mut().take().is_some() && changed.replace(false) {
+            if changed.replace(false) {
                 finish_site_drag(&state);
                 sync_document_history_ui(&ui, &state);
                 schedule_voronoi(
@@ -880,13 +981,27 @@ pub(super) fn canvas_sampling(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
     {
         let ui = ui.clone();
         let state = state.clone();
-        motion.connect_motion(move |_, x, _| {
+        let space_pan = space_pan.clone();
+        let target = drag_target;
+        motion.connect_motion(move |_, x, y| {
             let current = state.borrow();
-            ui.canvas.set_cursor_from_name(
-                (current.mode == CompareMode::Split
-                    && split_divider_hit(x, ui.canvas.width(), current.divider))
-                .then_some("col-resize"),
-            );
+            let cursor = if matches!(target.get(), CanvasDrag::Pan(_)) {
+                Some("grabbing")
+            } else if space_pan.get() {
+                Some("grab")
+            } else if current.mode == CompareMode::Split
+                && split_divider_hit(x, ui.canvas.width(), current.divider)
+            {
+                Some("col-resize")
+            } else if current.viewport.scale.is_some()
+                && current.sampling.is_none()
+                && site_at_canvas_point(&ui.canvas, &current, x, y).is_none()
+            {
+                Some("grab")
+            } else {
+                None
+            };
+            ui.canvas.set_cursor_from_name(cursor);
         });
     }
     {
@@ -894,6 +1009,42 @@ pub(super) fn canvas_sampling(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
         motion.connect_leave(move |_| canvas.set_cursor_from_name(None));
     }
     ui.canvas.add_controller(motion);
+
+    let pan_keys = gtk::EventControllerKey::new();
+    pan_keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    pan_keys.connect_key_pressed({
+        let space_pan = space_pan.clone();
+        let canvas = ui.canvas.clone();
+        move |_, key, _, _| {
+            if key == gtk::gdk::Key::space {
+                space_pan.set(true);
+                canvas.set_cursor_from_name(Some("grab"));
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        }
+    });
+    pan_keys.connect_key_released({
+        let space_pan = space_pan.clone();
+        let canvas = ui.canvas.clone();
+        move |_, key, _, _| {
+            if key == gtk::gdk::Key::space {
+                space_pan.set(false);
+                canvas.set_cursor_from_name(None);
+            }
+        }
+    });
+    ui.canvas.add_controller(pan_keys);
+    let focus = gtk::EventControllerFocus::new();
+    focus.connect_leave({
+        let canvas = ui.canvas.clone();
+        move |_| {
+            space_pan.set(false);
+            canvas.set_cursor_from_name(None);
+        }
+    });
+    ui.canvas.add_controller(focus);
 
     let keys = gtk::EventControllerKey::new();
     let ui_key = ui.clone();

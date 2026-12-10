@@ -13,6 +13,9 @@
   <url type="homepage">https://github.com/ricperry/Chromiator</url>
   <url type="bugtracker">https://github.com/ricperry/Chromiator/issues</url>
   <releases>
+    <release version="0.3.2" date="2026-12-09" type="development">
+      <description><p>Discover presets with palette and sample previews, use visible application menus, keep artwork accessible in compact windows, and pan zoomed artwork by dragging or scrolling.</p></description>
+    </release>
     <release version="0.3.1" date="2026-11-28" type="development">
       <description><p>Improved save-state feedback, palette cancellation, pixel inspection, desktop file delivery, repeat export and About information.</p></description>
     </release>

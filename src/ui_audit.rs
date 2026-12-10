@@ -278,7 +278,7 @@ pub(super) fn maybe_start_ui_audit(ui: &Rc<Ui>, state: &Rc<RefCell<State>>) {
             let selected =
                 action_ui.preset_dialog.is_visible() && action_ui.preset_model.n_items() > 1;
             if selected {
-                action_ui.preset_dropdown.set_selected(1);
+                select_preset_index(&action_ui, 1);
                 action_ui.preset_apply.emit_clicked();
                 if let Some(save) = action_ui
                     .window

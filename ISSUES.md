@@ -826,3 +826,59 @@ screenshot request failed, so GNOME visual acceptance remains pending.
   before writing. Both package formats preserve every alpha value and produce
   identical six-color PNG8 output. Earlier test limits/artifacts remain recorded
   separately in the stabilization report.
+
+- [ ] **THR-087** — `in-progress` · P2 · Preset discovery and File organization —
+  Implemented 2026-12-09: the header features Browse Presets… (Ctrl+Shift+P)
+  beside a separate folder-and-arrow menu for Load Preset… and Save Preset….
+  The native browser immediately shows built-in and personal looks, selected
+  Target swatches, a processed illustrative sample, transition width, and
+  smoothing. Selection stays read-only until explicit Apply; Cancel, modal
+  protection, source preservation, and document history remain intact. File
+  separates Open…, project saves, Export Image…, and Quit into native sections.
+  Engineering evidence: 143 `cargo test --locked` passes, four display-dependent
+  chooser tests checked separately, and strict all-target Clippy. Private-Sway
+  comparison and 600×450/1440×1000 screenshots are under
+  `.codex-work/evidence/preset-workspace/`; controlled raw sample renders are
+  under `target/validation/preset-workspace/`. User acceptance and human
+  GNOME/assistive-technology review remain separate from these checks.
+
+- [ ] **THR-088** — `open` · P2 · Keyboard focus in the settings inspector —
+  Tabbing through the expanded editor after dismissing the preset browser can
+  produce a GTK critical diagnostic. A private Sway trace on 2026-12-09
+  reached `gtk_root_get_focus` through `focus_sort_up_down`,
+  `gtk_expander_focus` and `gtk_scrolled_window_focus` in the main shell.
+  The standard build continued and restored focus to Browse Presets on the
+  next open and dismissal. The diagnostic run used `G_DEBUG=fatal-criticals`
+  to capture the stack in
+  `.codex-work/evidence/preset-workspace/ui-run-20261209-175856-191402/app.stdout.log`.
+
+- [ ] **THR-089** — `in-progress` · P2 · Menu and workspace discoverability —
+  The native title bar shows File, Edit, View, and Help at the upper left.
+  The document toolbar labels Browse Presets…, Color Settings, and Export Image….
+  Wide windows also show Open, Save Project, Undo, and Redo. A first compact
+  document opens on the canvas, with Back to Canvas available from settings.
+  Site rows label coverage and attachment, and View exposes comparison and zoom.
+  Inspection on 2026-12-09 covered menu navigation, a built-in preset, a Target
+  color edit, history, and a full-resolution PNG export in private Sway.
+  Screenshots, size checks, test results, and the exported sample are in
+  `target/validation/layout-review/report.md`. Human workflow acceptance is open.
+
+- [ ] **THR-090** — `in-progress` · P2 · Zoomed canvas panning — A primary
+  drag between markers used to add a color site. Clicks now commit on release,
+  and dragging zoomed artwork pans in Source, Result, and Split. Space+drag
+  pans across markers and the Split divider. Scrolling pans on both axes.
+  Private Wayland checks on 2026-12-09 measured an exact 96 × 48 px drag
+  with Undo still disabled. Panning while resampling kept the next sampling
+  click armed. Normal marker and divider drags, click-to-add, keyboard panning,
+  and a 600 × 450 canvas were also exercised. Gesture measurements are in
+  `target/validation/canvas-pan/gestures.json`. Human GNOME/Wayland interaction
+  review remains open under THR-019.
+
+- [ ] **THR-091** — `in-progress` · P2 · Keep the artwork visible when narrowing
+  the window. Crossing below 760 px now shows the canvas. Artists can open
+  Color Settings at the same width and use Back to Canvas or Ctrl+, to return.
+  Widening restores the previous sidebar visibility and divider width.
+  Private Sway checks on 2026-12-09 exercised 360, 400, 600, and 1440 px
+  widths, keyboard focus, source sampling, and both sidebar preferences.
+  Measurements and screenshots are in `target/validation/narrow-canvas/report.md`.
+  Human GNOME/Wayland review remains open under THR-019.

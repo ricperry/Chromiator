@@ -3,40 +3,62 @@ use super::*;
 
 pub(super) fn main_menu() -> gio::Menu {
     let menu = gio::Menu::new();
-    for (title, entries) in [
-        (
-            "File",
-            vec![
-                ("Open…", "open"),
-                ("Save", "save"),
-                ("Save As…", "save-as"),
-                ("Select Preset…", "select-preset"),
-                ("Load Preset…", "load-preset"),
-                ("Save Preset…", "save-preset"),
-                ("Export…", "export"),
-                ("Quit", "quit"),
-            ],
-        ),
-        (
-            "Edit",
-            vec![("Undo", "creative-undo"), ("Redo", "creative-redo")],
-        ),
-        ("View", vec![("Settings", "settings")]),
-        (
-            "Help",
-            vec![
-                ("Keyboard Shortcuts", "shortcuts"),
-                ("Help", "help"),
-                ("About Chromiator", "about"),
-            ],
-        ),
+    let file = gio::Menu::new();
+    for entries in [
+        vec![("Open…", "open")],
+        vec![("Save Project", "save"), ("Save Project As…", "save-as")],
+        vec![("Export Image…", "export")],
+        vec![("Quit", "quit")],
     ] {
         let section = gio::Menu::new();
         for (label, action) in entries {
             section.append(Some(label), Some(&format!("app.{action}")));
         }
-        menu.append_submenu(Some(title), &section);
+        file.append_section(None, &section);
     }
+    menu.append_submenu(Some("File"), &file);
+    let edit = gio::Menu::new();
+    edit.append(Some("Undo"), Some("app.creative-undo"));
+    edit.append(Some("Redo"), Some("app.creative-redo"));
+    menu.append_submenu(Some("Edit"), &edit);
+    let view = gio::Menu::new();
+    let settings = gio::Menu::new();
+    settings.append(Some("Color Settings"), Some("app.settings"));
+    view.append_section(None, &settings);
+    let comparison = gio::Menu::new();
+    for (label, mode) in [
+        ("Source", "source"),
+        ("Split", "split"),
+        ("Result", "result"),
+    ] {
+        let item = gio::MenuItem::new(Some(label), None);
+        item.set_action_and_target_value(Some("app.comparison"), Some(&mode.to_variant()));
+        comparison.append_item(&item);
+    }
+    view.append_section(Some("Compare"), &comparison);
+    let zoom = gio::Menu::new();
+    for (label, command) in [
+        ("Fit Image", "fit"),
+        ("100% · Actual Pixels", "actual"),
+        ("Zoom In", "in"),
+        ("Zoom Out", "out"),
+    ] {
+        zoom.append(Some(label), Some(&format!("app.zoom-{command}")));
+    }
+    view.append_section(Some("Zoom"), &zoom);
+    menu.append_submenu(Some("View"), &view);
+    let help = gio::Menu::new();
+    help.append(Some("Keyboard Shortcuts"), Some("app.shortcuts"));
+    help.append(Some("Help"), Some("app.help"));
+    help.append(Some("About Chromiator"), Some("app.about"));
+    menu.append_submenu(Some("Help"), &help);
+    menu
+}
+
+pub(super) fn preset_menu() -> gio::Menu {
+    let menu = gio::Menu::new();
+    menu.append(Some("Load Preset…"), Some("app.load-preset"));
+    menu.append(Some("Save Preset…"), Some("app.save-preset"));
     menu
 }
 
@@ -52,21 +74,69 @@ pub(super) fn editable_focus(window: &impl IsA<gtk::Window>) -> bool {
 }
 
 pub(super) fn install(app: &gtk::Application, ui: &Rc<Ui>) {
-    if let Some(popover) = ui.document_menu.popover() {
-        popover.connect_map(|popover| {
-            let popover = popover.clone();
-            glib::idle_add_local_once(move || label_menu_items(popover.upcast_ref()));
-        });
+    install_menu_accessibility(ui.main_menu.upcast_ref());
+    if let Some(popover) = ui.presets_menu.popover() {
+        install_menu_accessibility(popover.upcast_ref());
     }
-    for button in [&ui.open, &ui.save, &ui.undo, &ui.redo] {
-        button.add_css_class("suite-icon-button");
-    }
-    ui.sidebar_button.add_css_class("suite-icon-button");
-    ui.document_menu.add_css_class("suite-icon-button");
-    ui.document_menu.set_tooltip_text(Some("Main Menu (F10)"));
+    let settings = gio::SimpleAction::new_stateful(
+        "settings",
+        None,
+        &ui.sidebar_button.is_active().to_variant(),
+    );
+    settings.set_enabled(ui.stack.visible_child_name().as_deref() == Some("document"));
+    settings.connect_activate(|action, _| {
+        let active = action
+            .state()
+            .and_then(|state| state.get::<bool>())
+            .unwrap_or(false);
+        action.change_state(&(!active).to_variant());
+    });
+    settings.connect_change_state({
+        let weak = Rc::downgrade(ui);
+        move |action, value| {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            if native_dialog::modal_child_open(&ui.window) {
+                return;
+            }
+            let Some(active) = value.and_then(|value| value.get::<bool>()) else {
+                return;
+            };
+            ui.sidebar_button.set_active(active);
+            action.set_state(&active.to_variant());
+            if active {
+                ui.inspector_scroll
+                    .child_focus(gtk::DirectionType::TabForward);
+            } else {
+                ui.canvas.grab_focus();
+            }
+        }
+    });
+    ui.sidebar_button.connect_toggled({
+        let action = settings.downgrade();
+        move |button| {
+            if let Some(action) = action.upgrade() {
+                action.set_state(&button.is_active().to_variant());
+            }
+        }
+    });
+    ui.sidebar_button.connect_clicked({
+        let canvas = ui.canvas.downgrade();
+        move |button| {
+            // Semantic activation need not focus the button. Programmatic resize
+            // toggles do not emit clicked, so they cannot steal unrelated focus.
+            if !button.is_active()
+                && let Some(canvas) = canvas.upgrade()
+            {
+                canvas.grab_focus();
+            }
+        }
+    });
+    app.add_action(&settings);
+    app.set_accels_for_action("app.settings", &["<primary>comma"]);
     for (name, keys) in [
         ("quit", &["<primary>q"][..]),
-        ("settings", &["<primary>comma"][..]),
         ("main-menu", &["F10"][..]),
         ("help", &["F1"][..]),
         (
@@ -76,9 +146,6 @@ pub(super) fn install(app: &gtk::Application, ui: &Rc<Ui>) {
         ("about", &[][..]),
     ] {
         let action = gio::SimpleAction::new(name, None);
-        if name == "settings" {
-            action.set_enabled(ui.stack.visible_child_name().as_deref() == Some("document"));
-        }
         let weak = Rc::downgrade(ui);
         action.connect_activate(move |_, _| {
             let Some(ui) = weak.upgrade() else {
@@ -90,16 +157,13 @@ pub(super) fn install(app: &gtk::Application, ui: &Rc<Ui>) {
             }
             match name {
                 "quit" => ui.window.close(),
-                "settings" => {
-                    ui.sidebar_button.set_active(!ui.sidebar_button.is_active());
-                    if ui.sidebar_button.is_active() {
-                        ui.inspector_scroll
-                            .child_focus(gtk::DirectionType::TabForward);
-                    } else {
-                        ui.canvas.grab_focus();
+                "main-menu" => {
+                    // Native menu-bar items retain GTK's arrow navigation and Escape.
+                    // Its mnemonic path focuses File; Down opens the menu.
+                    if let Some(item) = ui.main_menu.first_child() {
+                        item.mnemonic_activate(false);
                     }
                 }
-                "main-menu" => ui.document_menu.popup(),
                 "about" => {
                     // Reuse the native dialog instead of destroying an AT-SPI-addressable
                     // window while clients may still be traversing its accessible subtree.
@@ -145,14 +209,102 @@ pub(super) fn install(app: &gtk::Application, ui: &Rc<Ui>) {
     }
 }
 
+pub(super) fn install_view_actions(
+    app: &gtk::Application,
+    ui: &Rc<Ui>,
+    state: &Rc<RefCell<State>>,
+) {
+    let initial = if ui.source_mode.is_active() {
+        "source"
+    } else if ui.split_mode.is_active() {
+        "split"
+    } else {
+        "result"
+    };
+    let comparison = gio::SimpleAction::new_stateful(
+        "comparison",
+        Some(glib::VariantTy::STRING),
+        &initial.to_variant(),
+    );
+    comparison.connect_activate({
+        let weak = Rc::downgrade(ui);
+        move |_, value| {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            if native_dialog::modal_child_open(&ui.window) {
+                return;
+            }
+            match value.and_then(|value| value.get::<String>()).as_deref() {
+                Some("source") => ui.source_mode.set_active(true),
+                Some("split") => ui.split_mode.set_active(true),
+                Some("result") => ui.result_mode.set_active(true),
+                _ => (),
+            }
+        }
+    });
+    for (button, mode) in [
+        (&ui.source_mode, "source"),
+        (&ui.split_mode, "split"),
+        (&ui.result_mode, "result"),
+    ] {
+        button.connect_toggled({
+            let action = comparison.downgrade();
+            move |button| {
+                if button.is_active()
+                    && let Some(action) = action.upgrade()
+                {
+                    action.set_state(&mode.to_variant());
+                }
+            }
+        });
+    }
+    app.add_action(&comparison);
+    for command in ["fit", "actual", "in", "out"] {
+        let action = gio::SimpleAction::new(&format!("zoom-{command}"), None);
+        action.connect_activate({
+            let weak = Rc::downgrade(ui);
+            let state = state.clone();
+            move |_, _| {
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
+                if !native_dialog::modal_child_open(&ui.window) {
+                    viewport::change_view(&ui, &state, command);
+                }
+            }
+        });
+        app.add_action(&action);
+    }
+    sync_contextual_chrome(ui, state);
+}
+
+fn install_menu_accessibility(widget: &gtk::Widget) {
+    label_menu_items(widget);
+    if let Some(popover) = widget.downcast_ref::<gtk::Popover>() {
+        popover.connect_map(|popover| {
+            let popover = popover.clone();
+            glib::idle_add_local_once(move || label_menu_items(popover.upcast_ref()));
+        });
+    }
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        install_menu_accessibility(&current);
+        child = current.next_sibling();
+    }
+}
+
 // Derive menu names from the generated native labels, retaining native roles and actions.
 fn label_menu_items(widget: &gtk::Widget) {
-    if widget.accessible_role() == gtk::AccessibleRole::MenuItem {
-        if let Some(label) = first_menu_label(widget) {
-            widget.reset_relation(gtk::AccessibleRelation::LabelledBy);
-            widget.update_property(&[gtk::accessible::Property::Label(&label.text())]);
-        }
-        return;
+    if matches!(
+        widget.accessible_role(),
+        gtk::AccessibleRole::MenuItem
+            | gtk::AccessibleRole::MenuItemCheckbox
+            | gtk::AccessibleRole::MenuItemRadio
+    ) && let Some(label) = first_menu_label(widget)
+    {
+        widget.reset_relation(gtk::AccessibleRelation::LabelledBy);
+        widget.update_property(&[gtk::accessible::Property::Label(&label.text())]);
     }
     let mut child = widget.first_child();
     while let Some(current) = child {

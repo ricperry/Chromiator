@@ -107,3 +107,23 @@ scale.picker-channel-scale:focus-visible trough {
 spinbutton.picker-channel-value {
   font-variant-numeric: tabular-nums;
 }
+
+.chromiator-document-toolbar {
+  padding: 6px 8px;
+  border-bottom: 1px solid @borders;
+}
+
+.chromiator-menu-bar > item {
+  padding: 6px 8px;
+}
+
+/* Keep comparison and zoom as distinct groups within the existing canvas minimum. */
+.chromiator-view-controls button {
+  padding: 4px 7px;
+  min-width: 18px;
+}
+
+/* Keep selected-site metadata legible against the native selection background. */
+.chromiator-site-row:selected .dim-label {
+  opacity: 1;
+}

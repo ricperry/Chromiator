@@ -14,9 +14,9 @@ by color similarity, not by a pixel's location on the canvas.
 
 ## Get the app
 
-**Linux downloads:** [Chromiator 0.3.1 preview](https://github.com/ricperry/Chromiator/releases/tag/v0.3.1)
+**Linux downloads:** [Chromiator 0.3.2 preview](https://github.com/ricperry/Chromiator/releases/tag/v0.3.2)
 provides x86_64 AppImage and Flatpak packages, source, license notices, and
-checksums. This is a pre-alpha release; see the [release notes](docs/RELEASE_0.3.1.md)
+checksums. This is a pre-alpha release; see the [release notes](docs/RELEASE_0.3.2.md)
 for installation instructions, verification scope, and compatibility limits.
 See [distribution details](docs/DISTRIBUTION.md) for package evidence.
 
@@ -74,18 +74,24 @@ add sites on normal-sized images.
 **Source** displays the original image. **Result** displays the processed image.
 **Split** displays Result on the left and Source on the right; drag the divider
 to reveal either side. Hide Settings when you want more canvas space.
-With Settings hidden, Save, Undo, and Redo remain in Main Menu so the
-window can shrink to its 600 px compact minimum; showing Settings restores the
-toolbar controls and the wider workspace minimum.
+File, Edit, View, and Help stay visible on the left of the titlebar. The document
+toolbar keeps Browse Presets…, Color Settings, and Export Image… close at hand;
+at wider sizes it also offers Open…, Save Project, Undo, and Redo. File and Edit
+keep those commands available at compact widths. Narrowing below 760 px keeps
+the artwork visible; explicitly opening Color Settings fills the workspace.
+Choose Back to Canvas to return to the artwork. Widening restores your previous
+wide inspector visibility and divider preference. The compact view supports
+widths down to 360 px; below 540 px, Presets… keeps preset browsing available
+and Export Image… remains in File (Ctrl+E).
 
-Use **Fit** to see the whole image, **100%** for one source pixel per physical output pixel, and **−/+** or Ctrl+wheel to zoom. Pan with the middle mouse button or Ctrl+arrow keys. The view changes leave artwork and sites unchanged.
+Use **Fit** to see the whole image, **100%** for one source pixel per physical output pixel, and **−/+** or Ctrl+wheel to zoom. When zoomed, drag between markers on the artwork or scroll in either direction to pan. Hold Space while dragging to pan over site markers or the Split divider. Middle-button drag and Ctrl+arrow keys also pan. The view changes leave artwork and sites unchanged; a drag never adds a site.
 
 Click visible artwork to create a site from that color. A Source sample attaches
 to the original image; a Result sample uses the processed color and is detached.
 Clicking an existing site marker selects it. To sample the original image, expose
 it with Source or Split first.
 
-The **+** button in Color sites opens the picker for a detached Source color.
+The **Add Site…** button in Color sites opens the picker for a detached Source color.
 A new site's Target initially matches its Source. Canceling the picker adds nothing.
 
 Expand a site to edit its controls:
@@ -146,12 +152,17 @@ discard subtle color information; others use smoothing and soft transitions.
 Print-inspired names describe the palette and reduction style, not simulated
 paper texture, halftones, or physical ink behavior.
 
-Choose **Main Menu → File → Select Preset…** to browse built-in and personal looks.
+Choose **Browse Presets…** in the document toolbar or press **Ctrl+Shift+P** to browse built-in and personal looks in a
+scrollable list. The selected look shows its actual Target colors, a processed
+ramp-and-detail sample, transition width, and input smoothing. The sample is
+illustrative: smoothing is measured in the sample’s source pixels, so its
+effect on your full-size artwork can differ. Browsing does not change your
+artwork. This button stays available when Settings is hidden.
 Select a look and choose **Apply** to replace the processing settings; Cancel
 leaves the current settings unchanged. The change is one undoable edit. Choose
-**Main Menu → File → Load Preset…** to apply a current `.chromiator` project's
+**Load Preset…** from the folder-and-arrow menu next to **Browse Presets…** to apply a current `.chromiator` project's
 processing recipe or a current preset `.json` file without replacing the open
-artwork or project. **Main Menu → File → Save Preset…** stores the current processing
+artwork or project. **Save Preset…** in the same menu stores the current processing
 settings for reuse; it does not include source artwork or image-marker
 positions. Built-ins are not overwritten when you save a personal preset.
 
@@ -194,8 +205,8 @@ automatically migrated. Application data is stored under
 | Ctrl+E | Export image (Ctrl+Shift+E is retained). |
 | Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y | Undo / Redo / Redo. Focused text fields keep native text history. |
 | Ctrl+Q | Quit after resolving unsaved changes. |
-| Ctrl+, | Show or hide Settings. |
-| F10 | Open Main Menu. |
+| Ctrl+, | Show or hide Color Settings. |
+| F10 | Focus File; Down opens it, arrow keys move through menus. |
 | F1 / Ctrl+? | Bundled Help / Keyboard Shortcuts. |
 | Escape | Cancel or close a dialog. |
 | Tab / Shift+Tab | Move between controls. |
@@ -204,9 +215,10 @@ automatically migrated. Application data is stored under
 | Alt+I / P / F | Focus Influence, Source position, or Footprint in an expanded site. |
 | Alt+C / H | Focus Color model or Hex in a color picker. |
 
-Main Menu groups File, Edit, View, and Help. The header keeps Open, Save, Undo,
-and Redo on the left, with Settings and Main Menu on the right. Presets and Export
-are in File. Focused text fields retain their native editing shortcuts; dialogs
+The titlebar shows File, Edit, View, and Help beside the document title and save
+status. File groups Open…, Save Project, Save Project As…, Export Image…, and Quit
+into native sections. View offers a checked Color Settings toggle, Source/Split/Result
+comparison choices, and Fit, 100%, Zoom In, and Zoom Out. Focused text fields retain their native editing shortcuts; dialogs
 keep local edits separate from document history. Use Fit, 100%, +/− and Ctrl+wheel to zoom. With canvas focus, 0 fits, 1 shows actual pixels, and Ctrl+arrow keys pan. Middle-button drag also pans; plain arrows retain marker and Split-divider editing. Large pixel views prepare full-resolution buffers in the background; Fit releases them.
 
 Controls expose GTK accessible names and state through AT-SPI2. The target is

@@ -50,9 +50,13 @@ mod imp {
         #[template_child]
         pub export_button: gtk::TemplateChild<gtk::Button>,
         #[template_child]
-        pub document_menu: gtk::TemplateChild<gtk::MenuButton>,
+        pub main_menu: gtk::TemplateChild<gtk::PopoverMenuBar>,
+        #[template_child]
+        pub document_toolbar: gtk::TemplateChild<gtk::Box>,
         #[template_child]
         pub presets_menu: gtk::TemplateChild<gtk::MenuButton>,
+        #[template_child]
+        pub presets_group: gtk::TemplateChild<gtk::Box>,
         #[template_child]
         pub sidebar_button: gtk::TemplateChild<gtk::ToggleButton>,
         #[template_child]
@@ -113,8 +117,12 @@ impl ChromiatorMainShell {
     pub fn header(&self) -> gtk::HeaderBar {
         self.imp().header.get()
     }
-    pub fn document_title(&self) -> gtk::Label { self.imp().document_title.get() }
-    pub fn document_subtitle(&self) -> gtk::Label { self.imp().document_subtitle.get() }
+    pub fn document_title(&self) -> gtk::Label {
+        self.imp().document_title.get()
+    }
+    pub fn document_subtitle(&self) -> gtk::Label {
+        self.imp().document_subtitle.get()
+    }
     pub fn page_stack(&self) -> gtk::Stack {
         self.imp().page_stack.get()
     }
@@ -166,8 +174,14 @@ impl ChromiatorMainShell {
     pub fn export_button(&self) -> gtk::Button {
         self.imp().export_button.get()
     }
-    pub fn document_menu(&self) -> gtk::MenuButton {
-        self.imp().document_menu.get()
+    pub fn main_menu(&self) -> gtk::PopoverMenuBar {
+        self.imp().main_menu.get()
+    }
+    pub fn document_toolbar(&self) -> gtk::Box {
+        self.imp().document_toolbar.get()
+    }
+    pub fn presets_group(&self) -> gtk::Box {
+        self.imp().presets_group.get()
     }
     pub fn presets_menu(&self) -> gtk::MenuButton {
         self.imp().presets_menu.get()

@@ -31,7 +31,7 @@ pub(super) fn change_view(ui: &Rc<Ui>, state: &Rc<RefCell<State>>, command: &str
     if (detailed && current.detail_result.is_none()) || (!detailed && was_detailed) {
         current.scheduler.schedule_detail(source, recipe, detailed);
         ui.status.set_label(if detailed {
-            "Preparing full-resolution pixel view…"
+            "Preparing full-resolution view… · drag between markers to pan; Space+drag anywhere"
         } else {
             "Updating preview…"
         });
@@ -41,7 +41,7 @@ pub(super) fn change_view(ui: &Rc<Ui>, state: &Rc<RefCell<State>>, command: &str
         }
     } else {
         ui.status.set_label(&format!(
-            "Zoom {:.0}% · drag with middle button or Ctrl+arrow keys to pan",
+            "Zoom {:.0}% · drag between markers or scroll to pan; Space+drag anywhere",
             current.viewport.scale.unwrap_or(fit) * ui.canvas.scale_factor().max(1) as f64 * 100.0
         ));
     }
@@ -49,6 +49,9 @@ pub(super) fn change_view(ui: &Rc<Ui>, state: &Rc<RefCell<State>>, command: &str
 }
 
 pub(super) fn viewport_controls(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
+    let zoom = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    zoom.add_css_class("linked");
+    zoom.update_property(&[gtk::accessible::Property::Label("Canvas zoom")]);
     for (label, name, command) in [
         ("Fit", "Fit image", "fit"),
         ("100%", "Actual pixels", "actual"),
@@ -59,23 +62,26 @@ pub(super) fn viewport_controls(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
         button.reset_relation(gtk::AccessibleRelation::LabelledBy);
         button.update_property(&[gtk::accessible::Property::Label(name)]);
         button.set_tooltip_text(Some(name));
-        if let Some(row) = ui
-            .source_mode
-            .parent()
-            .and_then(|p| p.downcast::<gtk::Box>().ok())
-        {
-            row.append(&button);
-        }
+        zoom.append(&button);
         let weak = Rc::downgrade(ui);
         let state = state.clone();
         button.connect_clicked(move |_| {
             if let Some(ui) = weak.upgrade() {
                 change_view(&ui, &state, command);
+                ui.canvas.grab_focus();
             }
         });
     }
+    if let Some(row) = ui
+        .source_mode
+        .parent()
+        .and_then(|group| group.parent())
+        .and_then(|row| row.downcast::<gtk::Box>().ok())
+    {
+        row.append(&zoom);
+    }
     ui.canvas.update_property(&[gtk::accessible::Property::Description(
-        "Plus and minus zoom; 0 fits; 1 shows actual pixels. Ctrl+arrow keys or middle-button drag pan. Arrow keys edit the selected marker; in Split, Left/Right moves the divider.",
+        "Plus and minus or Ctrl+wheel zoom; 0 fits; 1 shows actual pixels. When zoomed, drag between markers on the artwork or scroll to pan. Space+drag pans over markers and the Split divider. Ctrl+arrow keys or middle-button drag also pan. Arrow keys edit the selected marker; in Split, Left/Right moves the divider. F6 switches editing regions.",
     )]);
     let origin = Rc::new(Cell::new([0.0; 2]));
     let drag = gtk::GestureDrag::new();
@@ -83,7 +89,11 @@ pub(super) fn viewport_controls(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
     drag.connect_drag_begin({
         let state = state.clone();
         let origin = origin.clone();
-        move |_, _, _| origin.set(state.borrow().viewport.pan)
+        let canvas = ui.canvas.clone();
+        move |_, _, _| {
+            origin.set(state.borrow().viewport.pan);
+            canvas.grab_focus();
+        }
     });
     drag.connect_drag_update({
         let state = state.clone();
@@ -133,19 +143,38 @@ pub(super) fn viewport_controls(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
         }
     });
     ui.canvas.add_controller(keys);
-    let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+    let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
     scroll.connect_scroll({
         let weak = Rc::downgrade(ui);
-        move |controller, _, dy| {
-            if !controller
+        move |controller, dx, dy| {
+            let Some(ui) = weak.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            if controller
                 .current_event_state()
                 .contains(gtk::gdk::ModifierType::CONTROL_MASK)
             {
+                if dy == 0.0 {
+                    return glib::Propagation::Proceed;
+                }
+                change_view(&ui, &state, if dy < 0.0 { "in" } else { "out" });
+                ui.canvas.grab_focus();
+                return glib::Propagation::Stop;
+            }
+            let mut current = state.borrow_mut();
+            if current.session.document().is_none() || current.viewport.scale.is_none() {
                 return glib::Propagation::Proceed;
             }
-            if let Some(ui) = weak.upgrade() {
-                change_view(&ui, &state, if dy < 0.0 { "in" } else { "out" });
-            }
+            let step = if controller.unit() == gtk::gdk::ScrollUnit::Wheel {
+                48.0
+            } else {
+                1.0
+            };
+            current.viewport.pan[0] -= dx * step;
+            current.viewport.pan[1] -= dy * step;
+            drop(current);
+            ui.canvas.grab_focus();
+            ui.canvas.queue_draw();
             glib::Propagation::Stop
         }
     });

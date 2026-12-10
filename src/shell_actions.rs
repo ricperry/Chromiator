@@ -17,9 +17,9 @@ pub(super) fn mode_handler(
             state.borrow_mut().mode = mode;
             c.set_cursor_from_name(None);
             c.set_tooltip_text(Some(if mode == CompareMode::Split {
-                "Result is on the left; Source is on the right. Click the visible image color to add a site. Drag the divider or use Left/Right to move the split."
+                "Result is on the left; Source is on the right. Click the visible image color to add a site. Drag the divider or use Left/Right to move the split. When zoomed, drag between markers to pan; Space+drag pans anywhere. Scroll pans; Ctrl+wheel zooms."
             } else {
-                "Click an image color to add a site: Source samples attach to the image; Result samples are detached."
+                "Click an image color to add a site: Source samples attach to the image; Result samples are detached. When zoomed, drag between markers to pan; Space+drag pans anywhere. Scroll pans; Ctrl+wheel zooms."
             }));
             c.queue_draw();
         }
@@ -305,7 +305,6 @@ fn finish_job_controls(ui: &Ui, state: &Rc<RefCell<State>>) {
     let has_document = state.borrow().session.document().is_some();
     ui.save_as.set_sensitive(has_document);
     ui.export.set_sensitive(has_document);
-    ui.document_menu.set_sensitive(true);
     sync_document_history_ui(ui, state);
 }
 
@@ -580,7 +579,6 @@ pub(super) fn poll(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
                             ui.save.set_sensitive(false);
                             ui.save_as.set_sensitive(true);
                             ui.export.set_sensitive(true);
-                            ui.document_menu.set_sensitive(true);
                             sync_contextual_chrome(&ui, &state);
                             sync_document_history_ui(&ui, &state);
                             match ui.cli.sampling {
@@ -592,7 +590,7 @@ pub(super) fn poll(ui: &Rc<Ui>, state: Rc<RefCell<State>>) {
                             if ui.cli.screenshot.is_some()
                                 && ui.cli.window_size.is_some_and(|(width, _)| width <= 800)
                             {
-                                ui.inspector_scroll.set_visible(true);
+                                ui.sidebar_button.set_active(true);
                             }
                             if ui.cli.show_color_picker {
                                 present_color_picker(

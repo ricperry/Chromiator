@@ -1,6 +1,15 @@
 # Building distribution bundles
 
-## Current 0.3.1 release preparation (2026-11-28)
+## Current 0.3.2 release preparation (2026-12-09)
+
+Version 0.3.2 includes the preset browser, menu, compact workspace and canvas
+navigation improvements described in [the release notes](RELEASE_0.3.2.md).
+The earlier package hashes and runtime results below identify historical builds,
+not 0.3.2.
+Use the matching release assets, `build-info.json` and `SHA256SUMS` for final
+provenance and verification; do not transfer prior package results to new bytes.
+
+## Previous 0.3.1 release preparation (2026-11-28)
 
 Version 0.3.1 includes the stabilization and About improvements described in
 [the release notes](RELEASE_0.3.1.md). Release packages are built from the exact

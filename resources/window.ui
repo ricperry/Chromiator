@@ -18,20 +18,31 @@
             <child><object class="GtkLabel" id="document_subtitle"><property name="label">Open an image or project</property><property name="ellipsize">end</property><property name="max-width-chars">28</property><style><class name="subtitle"/><class name="dim-label"/></style></object></child>
           </object>
         </child>
-        <child type="start"><object class="GtkButton" id="open_button"><property name="icon-name">document-open-symbolic</property><property name="tooltip-text">Open image or project (Ctrl+O)</property></object></child>
-        <child type="start"><object class="GtkSeparator" id="file_spacer"><property name="orientation">vertical</property></object></child>
-        <child type="start"><object class="GtkButton" id="save_button"><property name="icon-name">document-save-symbolic</property><property name="tooltip-text">Save project (Ctrl+S)</property><property name="sensitive">false</property></object></child>
-        <child type="start"><object class="GtkSeparator" id="history_spacer"><property name="orientation">vertical</property></object></child>
-        <child type="start"><object class="GtkButton" id="undo_button"><property name="icon-name">edit-undo-symbolic</property><property name="tooltip-text">Undo document change (Ctrl+Z)</property><property name="sensitive">false</property></object></child>
-        <child type="start"><object class="GtkButton" id="redo_button"><property name="icon-name">edit-redo-symbolic</property><property name="tooltip-text">Redo document change (Ctrl+Shift+Z)</property><property name="sensitive">false</property></object></child>
-        <child type="end"><object class="GtkMenuButton" id="document_menu"><property name="icon-name">open-menu-symbolic</property><property name="tooltip-text">Main Menu</property></object></child>
-        <child type="end"><object class="GtkMenuButton" id="presets_menu"><property name="label">Presets</property><property name="tooltip-text">Select, load, or save processing presets</property></object></child>
-        <child type="end"><object class="GtkToggleButton" id="sidebar_button"><property name="icon-name">sidebar-show-symbolic</property><property name="tooltip-text">Settings (Ctrl+,)</property><property name="active">true</property></object></child>
-        <child type="end"><object class="GtkButton" id="export_button"><property name="tooltip-text">Export full-resolution image (Ctrl+E)</property><property name="sensitive">false</property><property name="label">Export</property></object></child>
+        <child type="start"><object class="GtkPopoverMenuBar" id="main_menu"><property name="valign">center</property><style><class name="chromiator-menu-bar"/></style></object></child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkBox" id="document_toolbar">
+        <property name="orientation">horizontal</property><property name="spacing">6</property><property name="visible">false</property>
+        <style><class name="chromiator-document-toolbar"/></style>
+        <child><object class="GtkButton" id="open_button"><property name="label">Open…</property><property name="tooltip-text">Open image or project (Ctrl+O)</property></object></child>
+        <child><object class="GtkSeparator" id="file_spacer"><property name="orientation">vertical</property></object></child>
+        <child><object class="GtkButton" id="save_button"><property name="label">Save Project</property><property name="tooltip-text">Save project (Ctrl+S)</property><property name="sensitive">false</property></object></child>
+        <child><object class="GtkSeparator" id="history_spacer"><property name="orientation">vertical</property></object></child>
+        <child><object class="GtkButton" id="undo_button"><property name="label">Undo</property><property name="tooltip-text">Undo document change (Ctrl+Z)</property><property name="sensitive">false</property></object></child>
+        <child><object class="GtkButton" id="redo_button"><property name="label">Redo</property><property name="tooltip-text">Redo document change (Ctrl+Shift+Z)</property><property name="sensitive">false</property></object></child>
+        <child><object class="GtkBox" id="presets_group"><style><class name="linked"/></style>
+          <child><object class="GtkButton" id="presets_button"><property name="label">Browse Presets…</property><property name="tooltip-text">Browse built-in and personal presets (Ctrl+Shift+P)</property><property name="action-name">app.select-preset</property></object></child>
+          <child><object class="GtkMenuButton" id="presets_menu"><property name="icon-name">folder-open-symbolic</property><property name="always-show-arrow">true</property><property name="tooltip-text">Preset file actions: load or save a preset</property></object></child>
+        </object></child>
+        <child><object class="GtkBox"><property name="hexpand">true</property></object></child>
+        <child><object class="GtkToggleButton" id="sidebar_button"><property name="label">Color Settings</property><property name="tooltip-text">Show or hide Color Settings (Ctrl+,)</property><property name="active">true</property></object></child>
+        <child><object class="GtkButton" id="export_button"><property name="tooltip-text">Export full-resolution image (Ctrl+E)</property><property name="sensitive">false</property><property name="label">Export Image…</property><style><class name="suggested-action"/></style></object></child>
       </object>
     </child>
     <child>
       <object class="GtkStack" id="page_stack">
+        <property name="hhomogeneous">false</property>
         <property name="hexpand">true</property><property name="vexpand">true</property>
         <child>
           <object class="GtkStackPage">
@@ -52,8 +63,8 @@
                         <property name="column-spacing">20</property><property name="row-spacing">20</property>
                         <property name="margin-top">20</property><property name="margin-bottom">20</property><property name="margin-start">20</property><property name="margin-end">20</property>
                         <child><object class="GtkBox"><property name="orientation">vertical</property><property name="spacing">12</property><property name="valign">fill</property><style><class name="chromiator-startup-panel"/></style>
-                          <child><object class="GtkLabel"><property name="label">About Chromiator</property><property name="xalign">0</property><style><class name="title-2"/></style></object></child>
-                          <child><object class="GtkLabel"><property name="label">Chromiator is an artist-directed perceptual color-space partitioning and remapping application. It uses editable Voronoi sites in a perceptual color space to simplify, segment, recolor, and blend an image's color structure while preserving its spatial structure.</property><property name="wrap">true</property><property name="xalign">0</property><property name="max-width-chars">48</property></object></child>
+                          <child><object class="GtkLabel"><property name="label">Recolor an image</property><property name="xalign">0</property><style><class name="title-2"/></style></object></child>
+                          <child><object class="GtkLabel"><property name="label">Choose a preset for a new look, or map individual Source colors to Target colors. Explore a different palette while keeping your artwork’s shapes and details.</property><property name="wrap">true</property><property name="xalign">0</property><property name="max-width-chars">48</property></object></child>
                           <child><object class="GtkButton" id="welcome_open"><property name="label">Open image or project…</property><property name="tooltip-text">Open source artwork or an editable Chromiator project</property><style><class name="suggested-action"/></style></object></child>
                           <child><object class="GtkButton" id="welcome_project"><property name="label">Browse Projects...</property></object></child>
                           <child><object class="GtkButton" id="welcome_example"><property name="label">Try Spectrum Example</property><style><class name="flat"/></style></object></child>
@@ -79,8 +90,10 @@
           <object class="GtkStackPage">
             <property name="name">document</property>
             <property name="child">
-              <!-- Keep the canvas and visible right inspector at their natural minima. -->
-              <object class="GtkPaned" id="workspace_split">
+              <!-- Keep native drag minima inside a viewport so the surface can reach compact width. -->
+              <object class="GtkScrolledWindow">
+                <property name="hscrollbar-policy">external</property><property name="vscrollbar-policy">never</property>
+                <property name="child"><object class="GtkPaned" id="workspace_split">
                 <property name="orientation">horizontal</property><property name="wide-handle">true</property>
                 <property name="position">820</property>
                 <property name="resize-start-child">true</property><property name="resize-end-child">false</property>
@@ -88,14 +101,17 @@
                 <property name="start-child">
                   <object class="GtkBox" id="viewer"><property name="orientation">vertical</property><property name="spacing">8</property><property name="width-request">344</property><property name="hexpand">true</property><property name="vexpand">true</property><style><class name="chromiator-viewer"/></style>
                     <child><object class="GtkDrawingArea" id="canvas"><property name="hexpand">true</property><property name="vexpand">true</property><property name="content-width">320</property><property name="content-height">240</property><property name="focusable">true</property><style><class name="chromiator-canvas"/></style></object></child>
-                    <child><object class="GtkBox" id="comparison_controls"><property name="orientation">horizontal</property><property name="halign">center</property><style><class name="linked"/></style>
+                    <child><object class="GtkBox" id="comparison_controls"><property name="orientation">horizontal</property><property name="halign">center</property><property name="spacing">8</property><style><class name="chromiator-view-controls"/></style>
+                      <child><object class="GtkBox"><style><class name="linked"/></style>
                       <child><object class="GtkToggleButton" id="result_mode"><property name="label">Result</property><property name="active">true</property></object></child>
                       <child><object class="GtkToggleButton" id="split_mode"><property name="label">Split</property><property name="group">result_mode</property></object></child>
                       <child><object class="GtkToggleButton" id="source_mode"><property name="label">Source</property><property name="group">result_mode</property></object></child>
+                      </object></child>
                     </object></child>
                   </object>
                 </property>
                 <property name="end-child"><object class="GtkScrolledWindow" id="inspector_scroll"><property name="width-request">360</property><property name="hscrollbar-policy">never</property><property name="vscrollbar-policy">automatic</property><property name="min-content-width">360</property><property name="max-content-width">360</property><style><class name="chromiator-inspector"/><class name="suite-inspector"/></style><property name="child"><object class="GtkBox" id="inspector_content"><property name="orientation">vertical</property><style><class name="chromiator-inspector-content"/></style></object></property></object></property>
+                </object></property>
               </object>
             </property>
           </object>
